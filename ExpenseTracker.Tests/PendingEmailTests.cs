@@ -49,7 +49,7 @@ public class PendingEmailTests(TestApiFactory factory)
     private static Task<HttpResponseMessage> Request(HttpClient client, string email) =>
         client.PostAsJsonAsync("/api/account/change-email", new { email, currentPassword = Password });
 
-    private async Task KnownCode(Guid id, string code = "123456", bool expired = false)
+    private async Task KnownCode(Guid id, string code = "ABCDE12345", bool expired = false)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -76,21 +76,21 @@ public class PendingEmailTests(TestApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, (await captured.GetAsync("/api/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/integrations/finance/subscriptions")).StatusCode);
         await KnownCode(user.Id);
-        (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" })).EnsureSuccessStatusCode();
         account = await client.GetFromJsonAsync<JsonElement>("/api/account");
         Assert.Equal(email, account.GetProperty("email").GetString()); Assert.True(account.GetProperty("emailVerified").GetBoolean());
         Assert.Equal(JsonValueKind.Null, account.GetProperty("pendingEmail").ValueKind);
         Assert.Equal(HttpStatusCode.Unauthorized, (await captured.GetAsync("/api/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await reader.GetAsync("/api/integrations/finance/subscriptions")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" })).StatusCode);
         // A deliberately revoked old refresh must not revoke the new session.
         Assert.Equal(HttpStatusCode.Unauthorized, (await captured.PostAsync("/api/auth/refresh", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
     }
 
     [Theory]
-    [InlineData(false, "000000")]
-    [InlineData(true, "123456")]
+    [InlineData(false, "00000AAAAA")]
+    [InlineData(true, "ABCDE12345")]
     public async Task Wrong_or_expired_code_preserves_the_current_inbox(bool expired, string code)
     {
         var (client, _, user) = await Account(); (await Request(client, NewEmail())).EnsureSuccessStatusCode();
@@ -98,7 +98,8 @@ public class PendingEmailTests(TestApiFactory factory)
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code })).StatusCode);
         using var scope = factory.Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(user.Email, (await db.Users.FindAsync(user.Id))!.Email);
-        if (!expired) Assert.Equal(1, (await db.VerificationCodes.SingleAsync(c => c.UserId == user.Id)).Attempts);
+        // A wrong code does not cancel the one in the inbox.
+        if (!expired) Assert.Null((await db.VerificationCodes.SingleAsync(c => c.UserId == user.Id)).ConsumedAt);
     }
 
     [Fact]
@@ -106,7 +107,7 @@ public class PendingEmailTests(TestApiFactory factory)
     {
         var (client, captured, user) = await Account(); (await Request(client, NewEmail())).EnsureSuccessStatusCode(); await KnownCode(user.Id);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/account/pending-email")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" })).StatusCode);
         var account = await client.GetFromJsonAsync<JsonElement>("/api/account");
         Assert.Equal(user.Email, account.GetProperty("email").GetString()); Assert.Equal(JsonValueKind.Null, account.GetProperty("pendingEmail").ValueKind);
         Assert.Equal(HttpStatusCode.OK, (await captured.GetAsync("/api/auth/me")).StatusCode);
@@ -117,9 +118,9 @@ public class PendingEmailTests(TestApiFactory factory)
     {
         var (client, _, user) = await Account(); (await Request(client, NewEmail())).EnsureSuccessStatusCode(); await KnownCode(user.Id);
         using var anonymous = factory.CreateClient();
-        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/auth/verify-email", new { user.Username, code = "123456" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/auth/verify-email", new { user.Username, code = "ABCDE12345" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await anonymous.PostAsJsonAsync("/api/auth/reset-password",
-            new { user.Email, code = "123456", newPassword = "attacker-reset-password" })).StatusCode);
+            new { user.Email, code = "ABCDE12345", newPassword = "attacker-reset-password" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/auth/me")).StatusCode);
     }
 
@@ -131,7 +132,7 @@ public class PendingEmailTests(TestApiFactory factory)
         var throttled = await Request(client, NewEmail()); Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
         Assert.NotNull(throttled.Headers.RetryAfter);
         var account = await client.GetFromJsonAsync<JsonElement>("/api/account"); Assert.Equal(first, account.GetProperty("pendingEmail").GetString());
-        (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" })).EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public class PendingEmailTests(TestApiFactory factory)
             db.Users.Add(new User { Username = "taken_" + Guid.NewGuid().ToString("N"), Email = email, PasswordHash = "synthetic" });
             await db.SaveChangesAsync();
         }
-        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" })).StatusCode);
         Assert.Equal(user.Email, (await client.GetFromJsonAsync<JsonElement>("/api/account")).GetProperty("email").GetString());
     }
 
@@ -159,6 +160,7 @@ public class PendingEmailTests(TestApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, sent.StatusCode); Assert.Equal(sent.StatusCode, throttled.StatusCode); Assert.Equal(sent.StatusCode, unknown.StatusCode);
         Assert.Equal(await sent.Content.ReadAsStringAsync(), await throttled.Content.ReadAsStringAsync());
         Assert.Equal(await sent.Content.ReadAsStringAsync(), await unknown.Content.ReadAsStringAsync());
+        await factory.EmailRequestsHandled();
         using var scope = factory.Services.CreateScope();
         Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().VerificationCodes.CountAsync(c => c.UserId == user.Id));
     }
@@ -185,8 +187,8 @@ public class PendingEmailTests(TestApiFactory factory)
         var (first, _, a) = await Account(); var (second, _, b) = await Account(); var email = NewEmail();
         (await Request(first, email)).EnsureSuccessStatusCode(); (await Request(second, email)).EnsureSuccessStatusCode();
         await KnownCode(a.Id); await KnownCode(b.Id);
-        var responses = await Task.WhenAll(first.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" }),
-            second.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "123456" }));
+        var responses = await Task.WhenAll(first.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" }),
+            second.PostAsJsonAsync("/api/account/confirm-email-change", new { code = "ABCDE12345" }));
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
         using var scope = factory.Services.CreateScope();

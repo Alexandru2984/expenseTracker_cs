@@ -76,6 +76,8 @@ try
     builder.Services.AddSingleton<AuthTokenService>();
     builder.Services.AddScoped<EmailService>();
     builder.Services.AddScoped<VerificationService>();
+    builder.Services.AddSingleton<AccountEmailQueue>();
+    builder.Services.AddHostedService(services => services.GetRequiredService<AccountEmailQueue>());
     builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
     builder.Services.AddSingleton<IReminderEmailSender, ReminderEmailSender>();
     builder.Services.AddScoped<NotificationContent>();

@@ -1,4 +1,5 @@
 <script setup>
+import { isEmailCode } from '../emailCode'
 import { ref, computed } from 'vue'
 import { authApi } from '../api.js'
 import { useCooldown } from '../useCooldown.js'
@@ -117,13 +118,13 @@ async function doRegister() {
   verifyUsername.value = res.data.username ?? username.value.trim()
   cooldown.start(res.data.retryAfterSeconds ?? 60)
   code.value = ''
-  info.value = res.data.message ?? 'Ți-am trimis un cod de verificare pe email.'
+  info.value = res.data.message ?? 'Verifică emailul pentru a continua.'
   mode.value = 'verify'
 }
 
 async function doVerify() {
-  if (code.value.trim().length !== 6) {
-    error.value = 'Codul are 6 cifre.'
+  if (!isEmailCode(code.value)) {
+    error.value = 'Codul are 10 caractere.'
     return
   }
   const res = await authApi.verifyEmail({ username: verifyUsername.value, code: code.value.trim() })
@@ -138,7 +139,7 @@ async function resend() {
   try {
     const response = await authApi.resendCode({ username: verifyUsername.value })
     cooldown.start(response.data.retryAfterSeconds ?? 60)
-    info.value = response.data.message ?? 'Codurile pot fi trimise cel mult o dată pe minut.'
+    info.value = response.data.message ?? 'Dacă există un cont neverificat, vei primi un cod.'
   } catch (e) {
     error.value = apiError(e)
   } finally {
@@ -156,13 +157,13 @@ async function doForgot() {
   resetEmail.value = email.value.trim()
   code.value = ''
   newPassword.value = ''
-  info.value = response.data.message ?? 'Dacă există un cont cu acest email, codul poate fi trimis cel mult o dată pe minut.'
+  info.value = response.data.message ?? 'Dacă există un cont cu acest email, vei primi un cod.'
   mode.value = 'reset'
 }
 
 async function doReset() {
-  if (code.value.trim().length !== 6) {
-    error.value = 'Codul are 6 cifre.'
+  if (!isEmailCode(code.value)) {
+    error.value = 'Codul are 10 caractere.'
     return
   }
   if (newPassword.value.length < 8) {
@@ -241,9 +242,9 @@ const submitLabel = computed(() => {
 
         <!-- Code (verify / reset) -->
         <div v-if="mode === 'verify' || mode === 'reset'">
-          <label for="login-code" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Cod (6 cifre)</label>
-          <input id="login-code" :disabled="loading" required v-model="code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="••••••"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 text-center text-lg tracking-[0.5em] dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
+          <label for="login-code" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Codul din email</label>
+          <input id="login-code" :disabled="loading" required v-model="code" autocapitalize="characters" spellcheck="false" maxlength="16" autocomplete="one-time-code" placeholder="ABCDE-12345"
+            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 text-center text-lg uppercase tracking-widest dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
         </div>
 
         <!-- Password (login / register) -->

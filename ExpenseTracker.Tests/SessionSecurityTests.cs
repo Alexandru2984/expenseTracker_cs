@@ -63,7 +63,7 @@ public class SessionSecurityTests(TestApiFactory factory)
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, Purpose = VerificationPurpose.PasswordReset,
-                CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.PasswordReset, "123456"), ExpiresAt = DateTime.UtcNow.AddMinutes(10) });
+                CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.PasswordReset, "ABCDE12345"), ExpiresAt = DateTime.UtcNow.AddMinutes(10) });
             await db.SaveChangesAsync();
         }
         var response = await client.PostAsJsonAsync("/api/account/change-password",
@@ -75,7 +75,7 @@ public class SessionSecurityTests(TestApiFactory factory)
         financeReader.DefaultRequestHeaders.Authorization = new("Bearer", grant.GetProperty("token").GetString()!);
         Assert.Equal(HttpStatusCode.Unauthorized, (await financeReader.GetAsync("/api/integrations/finance/subscriptions")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/auth/reset-password",
-            new { user.Email, code = "123456", newPassword = "attacker-reset-password" })).StatusCode);
+            new { user.Email, code = "ABCDE12345", newPassword = "attacker-reset-password" })).StatusCode);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class SessionSecurityTests(TestApiFactory factory)
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.EmailVerification, "123456"), ExpiresAt = DateTime.UtcNow.AddMinutes(10) });
+            db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.EmailVerification, "ABCDE12345"), ExpiresAt = DateTime.UtcNow.AddMinutes(10) });
             await db.SaveChangesAsync();
         }
         (await client.PostAsJsonAsync("/api/account/change-email", new { email, currentPassword = Password })).EnsureSuccessStatusCode();

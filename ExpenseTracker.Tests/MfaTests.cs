@@ -205,11 +205,11 @@ public class MfaTests(TestApiFactory factory)
             var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();var user=await db.Users.SingleAsync(u=>u.Id==id);
             username=user.Username;email=user.Email!;
             db.VerificationCodes.Add(new VerificationCode {UserId=id,Purpose=VerificationPurpose.PasswordReset,
-                CodeHash=scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user,VerificationPurpose.PasswordReset,"123456"),
+                CodeHash=scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user,VerificationPurpose.PasswordReset,"ABCDE12345"),
                 ExpiresAt=DateTime.UtcNow.AddMinutes(10)});
             await db.SaveChangesAsync();
         }
-        var response=await owner.PostAsJsonAsync("/api/auth/reset-password",new {email,code="123456",newPassword="reset-mfa-test-password"});
+        var response=await owner.PostAsJsonAsync("/api/auth/reset-password",new {email,code="ABCDE12345",newPassword="reset-mfa-test-password"});
         response.EnsureSuccessStatusCode();
         using var fresh=app.CreateClient(new WebApplicationFactoryClientOptions {HandleCookies=false});
         Assert.Equal(HttpStatusCode.Accepted,(await fresh.PostAsJsonAsync("/api/auth/login",new {username,password="reset-mfa-test-password"})).StatusCode);

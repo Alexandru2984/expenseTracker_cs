@@ -54,11 +54,11 @@ public class VerificationServiceTests
     {
         var db = NewDb();
         var user = await SeedUser(db);
-        await SeedCode(db, user.Id, "123456");
+        await SeedCode(db, user.Id, "ABCDE12345");
 
-        Assert.True(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "123456"));
+        Assert.True(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
         // Second attempt fails: the code was consumed (single use).
-        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "123456"));
+        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
     }
 
     [Fact]
@@ -66,9 +66,9 @@ public class VerificationServiceTests
     {
         var db = NewDb();
         var user = await SeedUser(db);
-        await SeedCode(db, user.Id, "123456");
+        await SeedCode(db, user.Id, "ABCDE12345");
 
-        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "000000"));
+        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "00000AAAAA"));
     }
 
     [Fact]
@@ -76,43 +76,96 @@ public class VerificationServiceTests
     {
         var db = NewDb();
         var user = await SeedUser(db);
-        await SeedCode(db, user.Id, "123456", ttlMinutes: -1);
+        await SeedCode(db, user.Id, "ABCDE12345", ttlMinutes: -1);
 
-        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "123456"));
+        Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
     }
 
     [Fact]
-    public async Task Consume_burns_the_code_after_too_many_attempts()
+    public async Task Wrong_codes_never_cancel_the_code_in_the_inbox()
     {
         var db = NewDb();
         var user = await SeedUser(db);
-        await SeedCode(db, user.Id, "123456");
-        var svc = Svc(db);
+        await SeedCode(db, user.Id, "ABCDE12345");
 
-        // Five wrong tries are allowed; the sixth burns the code.
-        for (int i = 0; i < 5; i++)
-            Assert.False(await svc.ConsumeAsync(user, VerificationPurpose.EmailVerification, "000000"));
-        Assert.False(await svc.ConsumeAsync(user, VerificationPurpose.EmailVerification, "000000"));
+        // Anybody can send these; only the rate limits per client apply to them.
+        for (var i = 0; i < 50; i++)
+            Assert.False(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, $"{i:D10}"));
 
-        // Even the correct code no longer works once burned.
-        Assert.False(await svc.ConsumeAsync(user, VerificationPurpose.EmailVerification, "123456"));
+        Assert.True(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
+    }
+
+    [Theory]
+    [InlineData("ABCDE-12045")]
+    [InlineData(" abcde 12045 ")]
+    [InlineData("abcde-i2o45")]
+    public async Task Codes_are_accepted_the_way_people_type_them(string typed)
+    {
+        var db = NewDb();
+        var user = await SeedUser(db);
+        await SeedCode(db, user.Id, "ABCDE12045");
+        Assert.True(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, typed));
     }
 
     [Fact]
-    public async Task Issue_invalidates_prior_unconsumed_codes()
+    public async Task Requesting_another_code_keeps_the_earlier_one_and_using_one_ends_both()
     {
         var db = NewDb();
         var user = await SeedUser(db);
-
-        await Svc(db).IssueAsync(user, VerificationPurpose.EmailVerification);
-        user.VerificationEmailSentAt = DateTime.UtcNow.AddMinutes(-2);
+        await SeedCode(db, user.Id, "ABCDE12345");
+        (await db.VerificationCodes.SingleAsync()).CreatedAt = DateTime.UtcNow.AddMinutes(-2);
         await db.SaveChangesAsync();
-        await Svc(db).IssueAsync(user, VerificationPurpose.EmailVerification);
+        Assert.True((await Svc(db).IssueAsync(user, VerificationPurpose.EmailVerification)).Sent);
 
-        var unconsumed = await db.VerificationCodes
-            .CountAsync(c => c.UserId == user.Id && c.ConsumedAt == null);
-        Assert.Equal(1, unconsumed);
-        Assert.Equal(2, await db.VerificationCodes.CountAsync());
+        Assert.True(await Svc(db).ConsumeAsync(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
+        Assert.Equal(0, await db.VerificationCodes.CountAsync(c => c.ConsumedAt == null));
+    }
+
+    [Theory]
+    [InlineData(1, 60)]
+    [InlineData(3, 60)]
+    [InlineData(4, 300)]
+    [InlineData(5, 900)]
+    [InlineData(6, 1800)]
+    [InlineData(40, 1800)]
+    public async Task The_wait_grows_with_the_emails_of_the_day_and_new_codes_do_not_reset_it(int sent, int seconds)
+    {
+        var db = NewDb();
+        var user = await SeedUser(db);
+        var other = new User { Username = "other", Email = "other@example.com" };
+        db.Users.Add(other);
+        var last = DateTime.UtcNow;
+        for (var i = 0; i < sent; i++)
+            db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, Purpose = VerificationPurpose.PasswordReset,
+                CodeHash = "synthetic", CreatedAt = last.AddMinutes(-30 * i), ExpiresAt = last });
+        user.VerificationEmailSentAt = last;
+        await db.SaveChangesAsync();
+
+        // Both anonymous purposes share the budget, and the wait stays below the lifetime of a code.
+        foreach (var purpose in new[] { VerificationPurpose.PasswordReset, VerificationPurpose.EmailVerification })
+        {
+            Assert.InRange(await Svc(db).RetryAfterAsync(user, purpose, last.AddSeconds(seconds - 5)), 1, 5);
+            Assert.Equal(0, await Svc(db).RetryAfterAsync(user, purpose, last.AddSeconds(seconds)));
+        }
+        Assert.True(seconds < VerificationService.TtlMinutes * 60);
+        Assert.Equal(0, await Svc(db).RetryAfterAsync(other, VerificationPurpose.PasswordReset, last));
+        // Strangers cannot use up the emails of the signed-in owner.
+        Assert.Equal(0, await Svc(db).RetryAfterAsync(user, VerificationPurpose.EmailChange, last.AddSeconds(60)));
+    }
+
+    [Fact]
+    public async Task The_budget_recovers_after_a_day()
+    {
+        var db = NewDb();
+        var user = await SeedUser(db);
+        var last = DateTime.UtcNow.AddHours(-24);
+        for (var i = 0; i < 20; i++)
+            db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, Purpose = VerificationPurpose.PasswordReset,
+                CodeHash = "synthetic", CreatedAt = last.AddMinutes(-i), ExpiresAt = last });
+        user.VerificationEmailSentAt = last;
+        await db.SaveChangesAsync();
+        Assert.True((await Svc(db).IssueAsync(user, VerificationPurpose.PasswordReset)).Sent);
+        Assert.InRange(await Svc(db).RetryAfterAsync(user, VerificationPurpose.PasswordReset, DateTime.UtcNow), 1, 60);
     }
 
     [Fact]

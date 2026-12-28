@@ -30,9 +30,7 @@ public class VerifyEmailDto
     [StringLength(50)]
     public string Username { get; set; } = string.Empty;
 
-    [Required]
-    [StringLength(6, MinimumLength = 6)]
-    [RegularExpression("^[0-9]{6}$")]
+    [Required, RegularExpression("^[0-9A-Za-z][0-9A-Za-z -]{8,14}[0-9A-Za-z]$")]
     public string Code { get; set; } = string.Empty;
 }
 
@@ -58,9 +56,7 @@ public class ResetPasswordDto
     [StringLength(256)]
     public string Email { get; set; } = string.Empty;
 
-    [Required]
-    [StringLength(6, MinimumLength = 6)]
-    [RegularExpression("^[0-9]{6}$")]
+    [Required, RegularExpression("^[0-9A-Za-z][0-9A-Za-z -]{8,14}[0-9A-Za-z]$")]
     public string Code { get; set; } = string.Empty;
 
     [Required]

@@ -76,7 +76,7 @@ public class AccountController : ControllerBase
             EmailVerified = user.EmailVerified,
             PendingEmail = user.PendingEmail,
             PendingEmailExpiresAt = pendingExpiry,
-            EmailRetryAfterSeconds = VerificationService.RetryAfter(user, now),
+            EmailRetryAfterSeconds = await _verification.RetryAfterAsync(user, VerificationPurpose.EmailChange, now),
             CreatedAt = user.CreatedAt
         });
     }
@@ -132,13 +132,8 @@ public class AccountController : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Parola curentă este incorectă." });
         if (email == user.Email)
             return BadRequest(new ProblemDetails { Title = "Introdu o adresă de email diferită." });
-        if (await _db.Users.AnyAsync(u => u.Email == email && u.Id != user.Id))
-            return Conflict(new ProblemDetails
-            {
-                Title = "Email indisponibil.",
-                Detail = "Există deja un cont cu acest email."
-            });
 
+        // An address in use gets a notice instead of a code; the answer here is the same.
         var issued = await _verification.IssueAsync(user, VerificationPurpose.EmailChange, email);
         if (!issued.Sent)
         {
@@ -159,14 +154,16 @@ public class AccountController : ControllerBase
         await _verification.LockAccountAsync(user);
         if (string.IsNullOrEmpty(user.PendingEmail))
             return BadRequest(new ProblemDetails { Title = "Nu există o schimbare de email în așteptare." });
-        if (await _db.Users.AnyAsync(u => u.Email == user.PendingEmail && u.Id != user.Id))
-            return Conflict(new ProblemDetails { Title = "Adresa a fost ocupată între timp. Alege alta." });
-
         if (!await _verification.ConsumeAsync(user, VerificationPurpose.EmailChange, dto.Code))
         {
-            // Failed attempts must remain counted even when the code is wrong.
             if (transaction is not null) await transaction.CommitAsync();
             return BadRequest(new ProblemDetails { Title = "Cod greșit sau expirat. Cere un cod nou." });
+        }
+        // Only after the code: it proves access to the inbox, so this says nothing to anybody else.
+        if (await _db.Users.AnyAsync(u => u.Email == user.PendingEmail && u.Id != user.Id))
+        {
+            if (transaction is not null) await transaction.CommitAsync();
+            return Conflict(new ProblemDetails { Title = "Adresa a fost ocupată între timp. Alege alta." });
         }
         user.Email = user.PendingEmail;
         user.EmailVerified = true;

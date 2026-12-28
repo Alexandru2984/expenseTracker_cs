@@ -26,7 +26,7 @@ public class EmailVerificationRegressionTests(TestApiFactory factory)
         db.VerificationCodes.Add(new VerificationCode
         {
             UserId = user.Id,
-            CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.EmailVerification, "123456"),
+            CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.EmailVerification, "ABCDE12345"),
             ExpiresAt = DateTime.UtcNow.AddMinutes(expired ? -1 : 15)
         });
         await db.SaveChangesAsync();
@@ -34,8 +34,8 @@ public class EmailVerificationRegressionTests(TestApiFactory factory)
     }
 
     [Theory]
-    [InlineData("000000")]
-    [InlineData("123456")]
+    [InlineData("00000AAAAA")]
+    [InlineData("ABCDE12345")]
     public async Task Verified_account_cannot_obtain_a_session_from_verification_endpoint(string code)
     {
         var user = await Seed(verified: true);
@@ -53,7 +53,7 @@ public class EmailVerificationRegressionTests(TestApiFactory factory)
     {
         var user = await Seed(verified: false);
         using var client = factory.CreateClient();
-        var payload = new { user.Username, code = "123456" };
+        var payload = new { user.Username, code = "ABCDE12345" };
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/api/auth/verify-email", payload)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
         using var attacker = factory.CreateClient();
@@ -62,8 +62,8 @@ public class EmailVerificationRegressionTests(TestApiFactory factory)
     }
 
     [Theory]
-    [InlineData(false, "000000")]
-    [InlineData(true, "123456")]
+    [InlineData(false, "00000AAAAA")]
+    [InlineData(true, "ABCDE12345")]
     public async Task Wrong_or_expired_code_cannot_authenticate(bool expired, string code)
     {
         var user = await Seed(verified: false, expired: expired);
