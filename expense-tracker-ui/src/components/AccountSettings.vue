@@ -1,4 +1,5 @@
 <script setup>
+import { isEmailCode } from '../emailCode'
 import { ref, onMounted, computed } from 'vue'
 import FinanceIntegrationPanel from './FinanceIntegrationPanel.vue'
 import SessionPanel from './SessionPanel.vue'
@@ -91,7 +92,7 @@ async function submitEmail() {
 
 async function confirmEmail() {
   if (emailBusy.value) return
-  if (code.value.trim().length !== 6) { emit('toast', 'Codul are 6 cifre.'); return }
+  if (!isEmailCode(code.value)) { emit('toast', 'Codul are 10 caractere.'); return }
   emailBusy.value = true
   try {
     await accountApi.confirmEmailChange({ code: code.value.trim() })
@@ -198,15 +199,15 @@ const inputCls = 'w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4
           <form v-if="account.pendingEmail" @submit.prevent="confirmEmail" class="rounded-2xl border border-indigo-200 dark:border-indigo-500/40 p-4 space-y-3" aria-labelledby="pending-email-title">
             <h3 id="pending-email-title" class="font-bold text-sm dark:text-white">Confirmă noua adresă</h3>
             <p class="text-sm text-gray-600 dark:text-gray-300 break-all">{{ account.pendingEmail }}</p>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ pendingCodeValid ? 'Introdu codul primit la noua adresă. Este valabil 15 minute.' : 'Codul a expirat sau nu mai este valabil. Cere unul nou folosind parola.' }}</p>
-            <input v-model="code" aria-label="Codul pentru noua adresă de email" autocomplete="one-time-code" inputmode="numeric" maxlength="6" required pattern="[0-9]{6}" placeholder="Cod (6 cifre)" :disabled="emailBusy || !pendingCodeValid" :class="[inputCls, 'text-center tracking-[0.4em]']" />
+            <p class="text-xs text-gray-500 dark:text-gray-400">{{ pendingCodeValid ? 'Introdu codul primit la noua adresă. Este valabil o oră.' : 'Codul a expirat sau nu mai este valabil. Cere unul nou folosind parola.' }}</p>
+            <input v-model="code" aria-label="Codul pentru noua adresă de email" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="16" required placeholder="ABCDE-12345" :disabled="emailBusy || !pendingCodeValid" :class="[inputCls, 'text-center uppercase tracking-widest']" />
             <button type="submit" :disabled="emailBusy || !pendingCodeValid" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm">Confirmă noul email</button>
             <button type="button" @click="cancelEmail" :disabled="emailBusy" class="w-full text-sm text-gray-600 dark:text-gray-300 underline py-2">Anulează schimbarea emailului</button>
           </form>
 
           <form v-if="account.email && !account.emailVerified" @submit.prevent="verifyCurrentEmail" class="space-y-3">
             <p class="text-xs text-amber-800 dark:text-amber-300">Adresa curentă nu este încă verificată.</p>
-            <input v-model="currentEmailCode" aria-label="Codul pentru adresa curentă" autocomplete="one-time-code" inputmode="numeric" maxlength="6" required pattern="[0-9]{6}" :class="inputCls" />
+            <input v-model="currentEmailCode" aria-label="Codul pentru adresa curentă" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="16" required :class="inputCls" />
             <button :disabled="emailBusy" class="text-sm font-semibold text-indigo-700 dark:text-indigo-300">Verifică adresa curentă</button>
           </form>
 

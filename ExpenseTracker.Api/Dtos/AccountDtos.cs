@@ -36,6 +36,6 @@ public class ChangeEmailDto
 
 public class ConfirmEmailChangeDto
 {
-    [Required, RegularExpression("^[0-9]{6}$")]
+    [Required, RegularExpression("^[0-9A-Za-z][0-9A-Za-z -]{8,14}[0-9A-Za-z]$")]
     public string Code { get; set; } = string.Empty;
 }

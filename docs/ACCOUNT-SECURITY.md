@@ -7,7 +7,7 @@ confirmarea celei noi. O cerere greșită poate fi anulată fără pierderea acc
 
 - `POST /api/account/change-email`: `{ email, currentPassword }`. Creează o cerere
   și trimite un cod la noua adresă. Nu modifică emailul curent, sesiunile sau Finance.
-- `POST /api/account/confirm-email-change`: `{ code }`, șase cifre. Necesită sesiune
+- `POST /api/account/confirm-email-change`: `{ code }`, zece litere și cifre (spațiile și cratimele sunt ignorate). Necesită sesiune
   și CSRF. Confirmă adresa, invalidează codurile vechi, revocă sesiunile și tokenurile
   Finance și creează o sesiune nouă pentru dispozitivul curent.
 - `DELETE /api/account/pending-email`: anulează cererea și invalidează codul ei.
@@ -15,22 +15,37 @@ confirmarea celei noi. O cerere greșită poate fi anulată fără pierderea acc
   `emailRetryAfterSeconds`. Nu expune coduri, MAC-uri sau alte credențiale.
 
 Codul pentru schimbare are scop separat de înregistrare și resetare parolă. MAC-ul
-îl leagă de cont, adresa curentă și noua adresă. Este valabil 15 minute, cu maximum
-5 încercări. Confirmarea folosește o tranzacție: un email ocupat între timp produce
-409 și păstrează adresa inițială. Încercările greșite sunt păstrate în DB.
+îl leagă de cont, adresa curentă și noua adresă. Este valabil 60 de minute.
+Confirmarea folosește o tranzacție: un email ocupat între timp produce 409, dar numai
+după un cod corect, și păstrează adresa inițială.
+
+Codurile au 50 de biți aleatori (10 caractere Crockford base32). Nu există un număr
+maxim de încercări pe cont: oricine poate trimite coduri greșite pentru contul altcuiva,
+deci o astfel de limită ar permite anularea recuperării de către străini. Încercările
+sunt limitate pe client (10/minut, IPv6 pe /64). Un cod nou nu le anulează pe cele
+anterioare, iar folosirea unuia le încheie pe toate.
 
 ## Cooldown persistent
 
-Un cont poate solicita un email de verificare cel mult o dată la 60 secunde,
-indiferent de scop, IP sau instanța API. Un lock pe rândul utilizatorului și o
-tranzacție serializează rezervarea intervalului; trimiterea SMTP are loc după
-commit, în afara lock-ului. O cerere limitată nu înlocuiește codul ori adresa în
-așteptare. Erorile SMTP păstrează intervalul rezervat pentru a limita reîncercările.
+Un cont provoacă cel mult un email la 60 de secunde, indiferent de scop, IP sau
+instanța API. Pentru cererile anonime (verificare, resetare, avertizare la înregistrare)
+pauza crește după numărul de emailuri din ultimele 24 de ore: 60 s după primele trei,
+apoi 5, 15 și 30 de minute. Emiterea unui cod nou nu resetează contorul, care se
+citește din `VerificationCodes`. Pauza maximă este sub durata unui cod, deci
+proprietarul are mereu un cod valabil în inbox. Schimbarea adresei are buget separat,
+ca un străin să nu îl poată consuma.
 
-Ruta autentificată de schimbare răspunde 429 cu Retry-After. Rutele anonime de
-recuperare/retrimitere păstrează aceeași formă și același mesaj pentru un cont
-existent, necunoscut sau limitat. Acest lucru nu elimină toate diferențele de timp
-ale SMTP; un outbox rămâne o îmbunătățire ulterioară.
+Un lock pe rândul utilizatorului și o tranzacție serializează rezervarea intervalului;
+trimiterea SMTP are loc după commit. Erorile SMTP păstrează intervalul rezervat.
+
+## Răspunsuri care nu dezvăluie conturi
+
+`register`, `resend-code` și `forgot-password` pun cererea într-o coadă în memorie
+(`AccountEmailQueue`) și răspund imediat și identic. La înregistrarea cu o adresă deja
+folosită, răspunsul este cel obișnuit, contul nou rămâne fără adresă și nu poate fi
+verificat, iar proprietarul adresei primește o avertizare. `change-email` procedează la
+fel. Un username ocupat rămâne vizibil (409), pentru că trebuie ales altul. O repornire
+pierde cererile aflate în coadă; utilizatorul poate cere din nou.
 
 ## Sesiuni și concurență
 

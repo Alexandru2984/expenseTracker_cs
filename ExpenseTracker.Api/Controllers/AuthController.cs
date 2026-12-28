@@ -24,9 +24,10 @@ public class AuthController : ControllerBase
     private readonly IConfiguration _config;
     private readonly ILogger<AuthController> _logger;
     private readonly MfaService _mfa;
+    private readonly AccountEmailQueue _emails;
     private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"));
 
-    public AuthController(AppDbContext db, AuthTokenService tokens, VerificationService verification, IConfiguration config, ILogger<AuthController> logger, MfaService mfa)
+    public AuthController(AppDbContext db, AuthTokenService tokens, VerificationService verification, IConfiguration config, ILogger<AuthController> logger, MfaService mfa, AccountEmailQueue emails)
     {
         _db = db;
         _tokens = tokens;
@@ -34,6 +35,7 @@ public class AuthController : ControllerBase
         _config = config;
         _logger = logger;
         _mfa = mfa;
+        _emails = emails;
     }
 
     // POST /api/auth/register — creates an UNVERIFIED account and emails a code.
@@ -64,37 +66,44 @@ public class AuthController : ControllerBase
                 Detail = "Acest username este deja utilizat. Alege altul."
             });
 
-        if (await _db.Users.AnyAsync(u => u.Email == email))
-            return Conflict(new ProblemDetails
-            {
-                Title = "Email indisponibil.",
-                Detail = "Există deja un cont cu acest email."
-            });
-
+        // The answer must not say whether the address already has an account. In that case the new account
+        // keeps no address, so it can never be verified or used, and the owner of the address gets a notice.
+        var occupied = await _db.Users.AnyAsync(u => u.Email == email);
         var user = new User
         {
             Username = trimmedUsername, // Păstrăm formatul original pentru afișare
-            Email = email,
+            Email = occupied ? null : email,
             EmailVerified = false,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password)
         };
 
         _db.Users.Add(user);
-        try { await _db.SaveChangesAsync(); }
+        try
+        {
+            try { await _db.SaveChangesAsync(); }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505", ConstraintName: "IX_Users_Email" })
+            {
+                // Another registration with this address was faster.
+                occupied = true;
+                user.Email = null;
+                await _db.SaveChangesAsync();
+            }
+        }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
-            return Conflict(new ProblemDetails { Title = "Date indisponibile.", Detail = "Username-ul sau emailul este deja utilizat." });
+            return Conflict(new ProblemDetails { Title = "Username indisponibil.", Detail = "Acest username este deja utilizat. Alege altul." });
         }
 
-        await _verification.IssueAsync(user, VerificationPurpose.EmailVerification);
+        if (occupied) _emails.ForEmail(VerificationPurpose.RegistrationNotice, email);
+        else _emails.ForUsername(VerificationPurpose.EmailVerification, user.Username);
 
         return Ok(new
         {
             username = user.Username,
-            email = user.Email,
+            email,
             requiresVerification = true,
             retryAfterSeconds = VerificationService.EmailCooldownSeconds,
-            message = "Cont creat. Ți-am trimis un cod de verificare pe email."
+            message = "Cont creat. Verifică emailul pentru a continua."
         });
     }
 
@@ -237,27 +246,22 @@ public class AuthController : ControllerBase
 
     // POST /api/auth/resend-code — re-sends an email-verification code.
     [HttpPost("resend-code")]
-    public async Task<IActionResult> ResendCode([FromBody] ResendCodeDto dto)
+    public IActionResult ResendCode([FromBody] ResendCodeDto dto)
     {
-        var user = await _db.FindUserByUsernameAsync(dto.Username);
-        if (user is not null && !user.EmailVerified && user.Email is not null)
-            await _verification.IssueAsync(user, VerificationPurpose.EmailVerification);
+        _emails.ForUsername(VerificationPurpose.EmailVerification, dto.Username);
 
         // Never reveal whether the account exists / is already verified.
-        return Ok(new { message = "Dacă există un cont neverificat, un cod poate fi trimis cel mult o dată pe minut.",
+        return Ok(new { message = "Dacă există un cont neverificat, vei primi un cod. Dacă ai cerut mai multe, este valabil oricare din ultima oră.",
             retryAfterSeconds = VerificationService.EmailCooldownSeconds });
     }
 
     // POST /api/auth/forgot-password — emails a reset code.
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
+    public IActionResult ForgotPassword([FromBody] ForgotPasswordDto dto)
     {
-        var email = dto.Email.Trim().ToLowerInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
-        if (user is not null && user.Email is not null)
-            await _verification.IssueAsync(user, VerificationPurpose.PasswordReset);
+        _emails.ForEmail(VerificationPurpose.PasswordReset, dto.Email.Trim().ToLowerInvariant());
 
-        return Ok(new { message = "Dacă există un cont cu acest email, un cod poate fi trimis cel mult o dată pe minut.",
+        return Ok(new { message = "Dacă există un cont cu acest email, vei primi un cod. Dacă ai cerut mai multe, este valabil oricare din ultima oră.",
             retryAfterSeconds = VerificationService.EmailCooldownSeconds });
     }
 
@@ -279,7 +283,7 @@ public class AuthController : ControllerBase
         await _verification.LockAccountAsync(user);
         if (!await _verification.ConsumeAsync(user, VerificationPurpose.PasswordReset, dto.Code))
         {
-            if (transaction is not null) await transaction.CommitAsync();
+            _logger.LogInformation("Rejected password reset code for {AccountId}", user.Id);
             return BadRequest(InvalidCode());
         }
 

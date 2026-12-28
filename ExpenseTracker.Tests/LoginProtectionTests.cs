@@ -99,13 +99,13 @@ public class LoginProtectionTests(TestApiFactory factory)
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             db.VerificationCodes.Add(new VerificationCode { UserId = user.Id, Purpose = VerificationPurpose.PasswordReset,
-                CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.PasswordReset, "123456"),
+                CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(user, VerificationPurpose.PasswordReset, "ABCDE12345"),
                 ExpiresAt = DateTime.UtcNow.AddMinutes(10) }); await db.SaveChangesAsync();
         }
         using var client = factory.CreateClient();
-        var invalid = await client.PostAsJsonAsync("/api/auth/reset-password", new { user.Email, code = "000000", newPassword = Password + "2" });
+        var invalid = await client.PostAsJsonAsync("/api/auth/reset-password", new { user.Email, code = "00000AAAAA", newPassword = Password + "2" });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode); Assert.NotNull((await Read(user.Id)).LoginBlockedUntil);
-        (await client.PostAsJsonAsync("/api/auth/reset-password", new { user.Email, code = "123456", newPassword = Password + "2" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/auth/reset-password", new { user.Email, code = "ABCDE12345", newPassword = Password + "2" })).EnsureSuccessStatusCode();
         (await client.PostAsJsonAsync("/api/auth/login", new { user.Username, password = Password + "2" })).EnsureSuccessStatusCode();
         Assert.Equal(0, (await Read(user.Id)).LoginFailureCount);
     }

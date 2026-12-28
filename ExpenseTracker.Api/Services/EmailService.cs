@@ -27,7 +27,20 @@ public class EmailService
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_config["Smtp:Host"]);
 
-    public async Task SendCodeAsync(string toEmail, string code, VerificationPurpose purpose)
+    /// <summary>Somebody used this address on the site; its owner already has an account.</summary>
+    public Task SendAccountExistsAsync(string toEmail, string username)
+    {
+        var text = $"Cineva a încercat să folosească această adresă pentru un cont Expense Tracker. Ai deja contul „{username}” cu ea."
+            + " Dacă ai fost tu, conectează-te sau folosește „Am uitat parola”. Altfel poți ignora acest email: contul tău nu s-a schimbat.";
+        return SendAsync(toEmail, "Ai deja un cont — Expense Tracker", text, $"""
+            <div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111">
+              <h2 style="margin:0 0 8px">Expense Tracker</h2>
+              <p style="color:#555;font-size:14px">{System.Net.WebUtility.HtmlEncode(text)}</p>
+            </div>
+            """);
+    }
+
+    public Task SendCodeAsync(string toEmail, string code, VerificationPurpose purpose)
     {
         var (subject, intro) = purpose switch
         {
@@ -42,11 +55,17 @@ public class EmailService
                  "Bine ai venit! Confirmă-ți adresa de email folosind codul de mai jos."),
         };
 
+        if (!IsConfigured && _environment?.IsDevelopment() == true)
+            _logger.LogWarning("Development verification code: {Code}", code);
+        return SendAsync(toEmail, subject,
+            $"{intro}\n\nCod: {code}\n\nCodul expiră în {VerificationService.TtlMinutes} de minute.", BuildHtml(intro, code));
+    }
+
+    private async Task SendAsync(string toEmail, string subject, string text, string html)
+    {
         if (!IsConfigured)
         {
-            if (_environment?.IsDevelopment() == true)
-                _logger.LogWarning("Development verification code: {Code}", code);
-            else if (_environment?.IsProduction() == true)
+            if (_environment?.IsProduction() == true)
                 throw new InvalidOperationException("SMTP is required in Production.");
             return;
         }
@@ -60,8 +79,8 @@ public class EmailService
         message.Subject = subject;
         message.Body = new BodyBuilder
         {
-            HtmlBody = BuildHtml(intro, code),
-            TextBody = $"{intro}\n\nCod: {code}\n\nCodul expiră în 15 minute."
+            HtmlBody = html,
+            TextBody = text
         }.ToMessageBody();
 
         var host = _config["Smtp:Host"]!;
@@ -69,7 +88,7 @@ public class EmailService
         var useStartTls = _config.GetValue<bool?>("Smtp:UseStartTls") ?? true;
         var socketOption = useStartTls ? SecureSocketOptions.StartTls : SecureSocketOptions.SslOnConnect;
 
-        using var client = new SmtpClient();
+        using var client = new SmtpClient { Timeout = 20_000 };
         await client.ConnectAsync(host, port, socketOption);
 
         var user = _config["Smtp:User"];
@@ -85,8 +104,8 @@ public class EmailService
         <div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111">
           <h2 style="margin:0 0 8px">Expense Tracker</h2>
           <p style="color:#555;font-size:14px">{intro}</p>
-          <div style="font-size:34px;font-weight:800;letter-spacing:8px;background:#f4f4f5;border-radius:12px;padding:18px;text-align:center;margin:18px 0">{code}</div>
-          <p style="color:#888;font-size:12px">Codul expiră în 15 minute. Dacă nu ai cerut tu acest cod, ignoră acest email.</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:4px;background:#f4f4f5;border-radius:12px;padding:18px;text-align:center;margin:18px 0">{code}</div>
+          <p style="color:#888;font-size:12px">Codul expiră în {VerificationService.TtlMinutes} de minute. Dacă nu ai cerut tu acest cod, ignoră acest email.</p>
         </div>
         """;
 }

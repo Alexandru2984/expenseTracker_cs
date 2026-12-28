@@ -4,13 +4,15 @@ public enum VerificationPurpose
 {
     EmailVerification,
     PasswordReset,
-    EmailChange
+    EmailChange,
+    /// <summary>No code is sent: tells the owner that somebody registered with their address.</summary>
+    RegistrationNotice
 }
 
 /// <summary>
 /// A short-lived, single-use code emailed to the user. Only a server-keyed MAC of
-/// the code is stored. Brute force is bounded by a per-code attempt counter, a
-/// short expiry, and the strict 'auth' rate limiter on the endpoints.
+/// the code is stored. The rows of the last 24 hours also bound how many emails an
+/// account can cause (see VerificationService).
 /// </summary>
 public class VerificationCode
 {

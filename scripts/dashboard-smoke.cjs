@@ -69,7 +69,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
      data = { pendingEmail: account.pendingEmail, expiresAt: account.pendingEmailExpiresAt, retryAfterSeconds: 2 };
     } else if (url.pathname === '/api/account/pending-email') { account.pendingEmail = null; account.pendingEmailExpiresAt = null; status = 204; }
     else if (url.pathname === '/api/account/confirm-email-change') {
-     if (request.postDataJSON().code !== '123456') { status = 400; data = { title: 'Cod sintetic greșit.' }; }
+     if (request.postDataJSON().code !== 'ABCDE-12345') { status = 400; data = { title: 'Cod sintetic greșit.' }; }
      else { account.email = account.pendingEmail; account.pendingEmail = null; account.pendingEmailExpiresAt = null; data = { message: 'Email confirmat.' }; }
     }
     else if (url.pathname === '/api/account/sessions') data = sessions;
@@ -280,11 +280,11 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByLabel('Noua adresă de email', { exact: true }).fill('confirmed-inbox@example.invalid');
    await page.getByLabel('Parola pentru schimbarea emailului', { exact: true }).fill('synthetic-current-password');
    await page.getByRole('button', { name: 'Trimite codul', exact: true }).click();
-   await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).fill('000000');
+   await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).fill('00000-AAAAA');
    await page.getByRole('button', { name: 'Confirmă noul email', exact: true }).click();
    await page.getByText('Cod sintetic greșit.', { exact: true }).waitFor();
-   assert.equal(await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).inputValue(), '000000'); checks++;
-   await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).fill('123456');
+   assert.equal(await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).inputValue(), '00000-AAAAA'); checks++;
+   await page.getByLabel('Codul pentru noua adresă de email', { exact: true }).fill('ABCDE-12345');
    await page.getByRole('button', { name: 'Confirmă noul email', exact: true }).click();
    await page.getByRole('heading', { name: 'Confirmă noua adresă', exact: true }).waitFor({ state: 'detached' });
    assert.ok(await dialog.getByText('confirmed-inbox@example.invalid', { exact: true }).isVisible()); checks++;

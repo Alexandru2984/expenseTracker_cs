@@ -4,10 +4,10 @@ using ExpenseTracker.Api.Data;
 namespace ExpenseTracker.Api.Services;
 
 /// <summary>
-/// Periodically purges expired refresh tokens and expired verification codes so
-/// those tables don't grow unbounded. Revoked/consumed rows are kept for a short
-/// retention window (for auditing) before they too are removed. Runs on startup
-/// and then once a day.
+/// Periodically purges expired refresh tokens and old verification codes so those
+/// tables don't grow unbounded. Revoked tokens are kept for a short retention window
+/// (for auditing). So are all codes, because the rows of the last 24 hours bound the
+/// emails of an account. Runs on startup and then once a day.
 /// </summary>
 public class TokenCleanupService : BackgroundService
 {
@@ -47,7 +47,7 @@ public class TokenCleanupService : BackgroundService
         }
     }
 
-    private async Task CleanupAsync(CancellationToken ct)
+    public async Task CleanupAsync(CancellationToken ct)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -60,7 +60,7 @@ public class TokenCleanupService : BackgroundService
             .ExecuteDeleteAsync(ct);
 
         var codes = await db.VerificationCodes
-            .Where(c => c.ExpiresAt < now || (c.ConsumedAt != null && c.ConsumedAt < cutoff))
+            .Where(c => c.CreatedAt < cutoff)
             .ExecuteDeleteAsync(ct);
         await db.MfaLoginChallenges.Where(c=>c.ExpiresAt<now||(c.ConsumedAt!=null&&c.ConsumedAt<cutoff)).ExecuteDeleteAsync(ct);
         await db.Users.Where(u=>u.MfaPendingExpiresAt<now).ExecuteUpdateAsync(set=>set

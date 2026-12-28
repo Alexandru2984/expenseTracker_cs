@@ -91,13 +91,13 @@ public class AuthTokenServiceTests
     {
         var service = Svc();
         var user = new User { Email = "original@example.invalid" };
-        var hash = service.HashVerificationCode(user, VerificationPurpose.EmailVerification, "123456");
+        var hash = service.HashVerificationCode(user, VerificationPurpose.EmailVerification, "ABCDE12345");
         Assert.StartsWith("v2:", hash);
-        Assert.NotEqual(hash, AuthTokenService.Hash("123456"));
-        Assert.NotEqual(hash, service.HashVerificationCode(user, VerificationPurpose.PasswordReset, "123456"));
-        Assert.NotEqual(hash, service.HashVerificationCode(new User { Email=user.Email }, VerificationPurpose.EmailVerification, "123456"));
+        Assert.NotEqual(hash, AuthTokenService.Hash("ABCDE12345"));
+        Assert.NotEqual(hash, service.HashVerificationCode(user, VerificationPurpose.PasswordReset, "ABCDE12345"));
+        Assert.NotEqual(hash, service.HashVerificationCode(new User { Email=user.Email }, VerificationPurpose.EmailVerification, "ABCDE12345"));
         user.Email = "new@example.invalid";
-        Assert.NotEqual(hash, service.HashVerificationCode(user, VerificationPurpose.EmailVerification, "123456"));
+        Assert.NotEqual(hash, service.HashVerificationCode(user, VerificationPurpose.EmailVerification, "ABCDE12345"));
     }
 
     [Fact]

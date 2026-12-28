@@ -71,6 +71,10 @@ public class TestApiFactory : WebApplicationFactory<Program>
         else db.Database.EnsureCreated();
         return host;
     }
+
+    /// <summary>Anonymous email requests are handled after the response; waits until none is left.</summary>
+    public Task EmailRequestsHandled() => Services.GetRequiredService<ExpenseTracker.Api.Services.AccountEmailQueue>()
+        .WhenIdle().WaitAsync(TimeSpan.FromSeconds(20));
 }
 
 // Integration tests that boot a WebApplicationFactory share a single collection
