@@ -132,7 +132,8 @@ public class AccountDataTests(TestApiFactory factory)
     public async Task Failure_to_delete_rolls_back_the_receipt_and_preserves_data_and_access()
     {
         using var app=App();var a=await Seed(app);using var scope=app.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.ExecuteSqlRawAsync("CREATE TABLE \"AccountDeletionBlockFixture\" (\"UserId\" uuid REFERENCES \"Users\" (\"Id\") ON DELETE RESTRICT)");
+        await using var schema=TestApiFactory.SchemaOwner();
+        await schema.Database.ExecuteSqlRawAsync("CREATE TABLE \"AccountDeletionBlockFixture\" (\"UserId\" uuid REFERENCES \"Users\" (\"Id\") ON DELETE RESTRICT)");
         try
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO \"AccountDeletionBlockFixture\" VALUES ({a.Id})");
@@ -141,7 +142,7 @@ public class AccountDataTests(TestApiFactory factory)
             Assert.False(await db.AccountDeletionRecords.AnyAsync(r=>r.UserId==a.Id));
             Assert.Equal(HttpStatusCode.OK,(await a.Client.GetAsync("/api/auth/me")).StatusCode);
         }
-        finally{await db.Database.ExecuteSqlRawAsync("DROP TABLE \"AccountDeletionBlockFixture\"");}
+        finally{await schema.Database.ExecuteSqlRawAsync("DROP TABLE \"AccountDeletionBlockFixture\"");}
     }
 
     [PostgresFact]

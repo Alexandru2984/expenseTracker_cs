@@ -58,12 +58,18 @@ def migration_history(container,user,database):
     return command(['docker','exec',container,'psql','-h','/var/run/postgresql','-U',user,'-d',database,'-At','-c',sql],text=True).stdout.splitlines()
 
 
+def apply_roles(container,user,database):
+    """New tables get their runtime privileges, and no more than those."""
+    command(['docker','exec','-i',container,'psql','-X','-q','-h','/var/run/postgresql','-U',user,'-d',database],
+        input=(ROOT/'docker/postgres/roles.sql').read_bytes())
+
+
 def migrate_image(image,network,envfile=None):
     args=['docker','run','--rm','--network',network,'--memory','256m','--pids-limit','128',
         '--read-only','--tmpfs','/tmp:rw,nosuid,nodev,mode=1777,size=64m',
         '-e','DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/efbundle']
     if envfile is not None:args+=['--env-file',str(envfile)]
-    else:args+=['-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=postgres']
+    else:args+=['-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=expense_owner']
     command(args+['--entrypoint','/app/efbundle',image])
 
 
@@ -73,7 +79,7 @@ def probe_api_schema(image,probe,name):
         command(['docker','run','-d','--name',name,'--network','container:'+probe,'--memory','256m','--pids-limit','128',
             '-e','ASPNETCORE_ENVIRONMENT=Testing','-e','ASPNETCORE_URLS=http://127.0.0.1:18080',
             '-e','Jwt__Secret=migration-probe-key-at-least-32-characters',
-            '-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=postgres',image])
+            '-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=expense_app',image])
         for _ in range(60):
             ready=subprocess.run(['docker','exec',name,'wget','-qO-','-T','1','http://127.0.0.1:18080/health'],capture_output=True)
             if ready.returncode==0:break
@@ -93,7 +99,7 @@ def probe_mfa_key(image,probe,key,state,label):
     envfile.write_text('Mfa__EncryptionKey='+key+'\n');envfile.chmod(0o600)
     command(['docker','run','--rm','--network','container:'+probe,'--memory','256m','--pids-limit','128',
         '--read-only','--tmpfs','/tmp:rw,nosuid,nodev,mode=1777,size=32m','--env-file',str(envfile),
-        '-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=postgres',
+        '-e','ConnectionStrings__DefaultConnection=Host=127.0.0.1;Database=postgres;Username=expense_app',
         image,'--check-mfa-key'])
 
 
@@ -245,6 +251,8 @@ def main():
     if not expected or before!=expected[:len(before)]:
         raise SystemExit('Database migration history is not a prefix of the reviewed source; refusing downgrade or unknown migrations')
     pending=before!=expected
+    if pending and not (ROOT/'.env.migrate').is_file():
+        raise SystemExit('Run scripts/setup-database-roles.py first: migrations use the schema owner role')
     if pending and not args.migrate:
         raise SystemExit('Reviewed database migrations are pending; use --migrate to verify them in isolation before applying')
     old_image=active[0]['Image']
@@ -254,7 +262,7 @@ def main():
     # Consistent PostgreSQL MVCC snapshot; credentials remain inside the source container.
     archive=state/'database.dump'
     with archive.open('wb') as out:
-        command(['docker','exec','expensetracker_cs-db-1','sh','-c','exec pg_dump --format=custom -U "$POSTGRES_USER" "$POSTGRES_DB"'],stdout=out)
+        command(['docker','exec','expensetracker_cs-db-1','sh','-c','exec pg_dump --format=custom -U expense_backup "$POSTGRES_DB"'],stdout=out)
     archive.chmod(0o600)
     with archive.open('rb') as saved:
         command(['docker','exec','-i','expensetracker_cs-db-1','pg_restore','--list'],stdin=saved)
@@ -275,6 +283,8 @@ def main():
         else:raise RuntimeError('Restore probe was not ready')
         with archive.open('rb') as saved:
             command(['docker','exec','-i',probe,'pg_restore','--exit-on-error','--no-owner','--no-privileges','-h','127.0.0.1','-U','postgres','-d','postgres'],stdin=saved)
+        # The drill uses the production roles, so a missing privilege fails here and not live.
+        apply_roles(probe,'postgres','postgres')
         verify_deletion_receipts(probe,'postgres','postgres',receipts)
         print('Verified preserved deletion ledger against live state and isolated restore')
         counts=command(['docker','exec',probe,'psql','-h','127.0.0.1','-U','postgres','-d','postgres','-At','-c','SELECT json_build_object(\'users\',(SELECT COUNT(*) FROM "Users"),\'subscriptions\',(SELECT COUNT(*) FROM "Subscriptions"))'],text=True).stdout.strip()
@@ -282,6 +292,7 @@ def main():
         print('Verified PostgreSQL backup restored in isolation; table counts:',counts)
         if pending:
             migrate_image(candidate_id,'container:'+probe)
+            apply_roles(probe,'postgres','postgres')
             if migration_history(probe,'postgres','postgres')!=expected:raise RuntimeError('Isolated migration history did not reach the reviewed target')
             migrate_image(candidate_id,'container:'+probe) # idempotence, not a second schema change
             probe_api_schema(old_image,probe,'expense-old-schema-probe-'+stamp.lower())
@@ -331,10 +342,9 @@ def main():
         if pending:
             networks=set(active[0]['NetworkSettings']['Networks']) & set(active[1]['NetworkSettings']['Networks'])
             if len(networks)!=1:raise RuntimeError('Expected exactly one shared API/database network')
-            connection=api_env['ConnectionStrings__DefaultConnection']
-            if '\n' in connection or '\r' in connection:raise RuntimeError('Unexpected newline in database connection configuration')
-            migration_env=state/'migration.env';migration_env.write_text('ConnectionStrings__DefaultConnection='+connection+'\n');migration_env.chmod(0o600)
-            migrate_image(candidate_id,next(iter(networks)),migration_env)
+            # The schema owner's private file; the API role cannot change the schema.
+            migrate_image(candidate_id,next(iter(networks)),ROOT/'.env.migrate')
+            apply_roles('expensetracker_cs-db-1',db_env['POSTGRES_USER'],db_env['POSTGRES_DB'])
             if migration_history('expensetracker_cs-db-1',db_env['POSTGRES_USER'],db_env['POSTGRES_DB'])!=expected:
                 raise RuntimeError('Live migration history differs from the verified target')
             print('Reviewed forward migrations applied; database service was not restarted')

@@ -58,9 +58,17 @@ jobs:
       - name: Build
         run: dotnet build ExpenseTracker.sln --no-restore -c Release
 
-      - name: Test
+      - name: Create the production database roles
         env:
-          EXPENSE_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=expense_test;Username=postgres;Password=isolated-ci-password
+          PGPASSWORD: isolated-ci-password
+        run: |
+          psql -X -q -h 127.0.0.1 -U postgres -d expense_test -f docker/postgres/roles.sql
+          psql -X -q -h 127.0.0.1 -U postgres -d expense_test -v ON_ERROR_STOP=1 -c "ALTER ROLE expense_owner PASSWORD 'isolated-ci-password'" -c "ALTER ROLE expense_app PASSWORD 'isolated-ci-password'"
+
+      - name: Test with the data-only runtime role
+        env:
+          EXPENSE_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=expense_test;Username=expense_app;Password=isolated-ci-password
+          EXPENSE_TEST_POSTGRES_OWNER: Host=127.0.0.1;Port=5432;Database=expense_test;Username=expense_owner;Password=isolated-ci-password
         run: dotnet test ExpenseTracker.sln --no-build -c Release --verbosity normal
 
       - name: Setup Node 24

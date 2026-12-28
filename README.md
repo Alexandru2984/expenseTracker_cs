@@ -95,6 +95,7 @@ git clone https://github.com/Alexandru2984/expenseTracker_cs.git && cd expenseTr
 cp .env.example .env && nano .env
 
 # 3. Rulează migrațiile
+scripts/setup-database-roles.py apply
 docker compose run --rm migrate
 
 # 4. Construiește UI-ul și pornește serviciile

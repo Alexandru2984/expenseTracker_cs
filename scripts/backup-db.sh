@@ -19,7 +19,7 @@ cd "$ROOT"
 # Resolve credentials inside the actual database container, never from guessed
 # host defaults. pipefail catches pg_dump failures even when gzip exits normally.
 docker compose exec -T db sh -c \
-  'exec pg_dump --clean --if-exists --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  'exec pg_dump --clean --if-exists --no-owner --no-privileges -U expense_backup "$POSTGRES_DB"' \
   | gzip -n > "$PARTIAL"
 gzip -t -- "$PARTIAL"
 mv -- "$PARTIAL" "$BACKUP_DIR/$FILENAME"

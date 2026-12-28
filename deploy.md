@@ -124,9 +124,11 @@ MAILCOW_HOST=https://mail.micutu.com MAILCOW_API_KEY=xxxxxxxx \
 
 ### 4.1 Prima rulare — migrații baza de date
 
-Rulează migrația EF Core:
+Creează rolurile bazei de date și rulează migrația EF Core (vezi `docs/DATABASE-ROLES.md`):
 
 ```bash
+docker compose up -d --wait db
+scripts/setup-database-roles.py apply
 docker compose run --rm migrate
 ```
 
