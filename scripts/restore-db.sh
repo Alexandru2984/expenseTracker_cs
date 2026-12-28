@@ -21,5 +21,7 @@ read -rp "Continue? [y/N] " confirm
 [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Aborted."; exit 0; }
 
 gunzip -c -- "$BACKUP_FILE" | docker compose exec -T db sh -c \
-  'exec psql --single-transaction --set ON_ERROR_STOP=on -U "$POSTGRES_USER" "$POSTGRES_DB"'
+  'exec psql --single-transaction --set ON_ERROR_STOP=on -U expense_owner "$POSTGRES_DB"'
+# The dump carries no owners or grants: put the runtime privileges back.
+docker compose exec -T db sh -c 'exec psql -X -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < docker/postgres/roles.sql
 echo "Restore complete."

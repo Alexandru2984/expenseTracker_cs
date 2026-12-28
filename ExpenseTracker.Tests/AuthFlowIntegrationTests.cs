@@ -45,13 +45,29 @@ public class TestApiFactory : WebApplicationFactory<Program>
         });
     }
 
+    /// <summary>Connects as the role that owns the tables. The API itself uses EXPENSE_TEST_POSTGRES.</summary>
+    public static AppDbContext SchemaOwner() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(
+        Environment.GetEnvironmentVariable("EXPENSE_TEST_POSTGRES_OWNER")
+        ?? Environment.GetEnvironmentVariable("EXPENSE_TEST_POSTGRES")).Options);
+
     protected override IHost CreateHost(IHostBuilder builder)
     {
         var host = base.CreateHost(builder);
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         // Only the explicitly supplied disposable test database is initialized.
-        if (db.Database.IsRelational()) db.Database.Migrate();
+        // The API role cannot change the schema, so migrations use the owner's connection.
+        if (db.Database.IsRelational())
+        {
+            using var schema = SchemaOwner();
+            schema.Database.Migrate();
+            // These two lines of docker/postgres/roles.sql need the tables, which now exist.
+            if (Environment.GetEnvironmentVariable("EXPENSE_TEST_POSTGRES_OWNER") is { Length: > 0 })
+                schema.Database.ExecuteSqlRaw("""
+                    REVOKE ALL ON "__EFMigrationsHistory" FROM expense_app;
+                    REVOKE UPDATE, DELETE ON "AccountDeletionRecords" FROM expense_app;
+                    """);
+        }
         else db.Database.EnsureCreated();
         return host;
     }
