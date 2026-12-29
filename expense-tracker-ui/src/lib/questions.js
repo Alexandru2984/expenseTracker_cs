@@ -15,3 +15,11 @@ export const calculatorQuestions = [
   { question: 'Ce fac cu abonamentele în euro sau dolari?', answer: 'Scrie suma în lei care apare pe extrasul de cont. În aplicație poți păstra fiecare abonament în valuta lui.' },
   { question: 'Poate calculatorul să îmi anuleze un abonament?', answer: 'Nu. Îți arată cât costă. Anularea se face la furnizor, de obicei din setările contului de acolo.' }
 ]
+
+export const budgetQuestions = [
+  { question: 'Pornesc de la salariul brut sau net?', answer: 'De la net, adică suma care îți intră în cont. Adaugă și alte venituri regulate, cum ar fi tichetele de masă sau o chirie încasată.' },
+  { question: 'Ce fac dacă nevoile trec de 50%?', answer: 'Alege o împărțire mai apropiată de situația ta, de exemplu 60/30/10, și caută întâi costurile fixe care se pot renegocia. Contează să rămână ceva și la economii.' },
+  { question: 'Unde trec ratele la credite?', answer: 'Rata obligatorie intră la nevoi. Ce plătești în plus, ca să scapi mai repede de credit, intră la economii.' },
+  { question: 'Venitul meu diferă de la o lună la alta. Ce sumă scriu?', answer: 'Scrie cea mai mică sumă din ultimele șase luni. În lunile mai bune, diferența poate merge direct la economii.' },
+  { question: 'Sumele mele ajung undeva?', answer: 'Nu. Calculul se face în browserul tău și nu se salvează nimic.' }
+]

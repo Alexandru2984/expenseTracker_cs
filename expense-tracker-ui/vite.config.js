@@ -54,7 +54,7 @@ function publicPagesPlugin() {
 // nonce from that HTTP header when adding JavaScript Detections.
 export default defineConfig({
   plugins: [vue(), publicPagesPlugin(), buildRevisionPlugin()],
-  build: { rollupOptions: { input: ['index.html', 'calculator-abonamente/index.html', 'demo/index.html', '404.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'calculator-abonamente/index.html', 'buget-50-30-20/index.html', 'demo/index.html', '404.html'] } },
   server: {
     port: 5173,
     proxy: {

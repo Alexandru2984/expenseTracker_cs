@@ -87,6 +87,13 @@ const base64url=value=>assert.match(value,/^[\w-]+$/);
    const toast=text=>page.locator('.fixed[aria-live="polite"]').getByText(text,{exact:false}).first().waitFor();
    const quiet=()=>page.waitForFunction(()=>!document.querySelector('.fixed[aria-live="polite"]')?.textContent?.trim());
 
+   // What search engines read about a public tool agrees with what people see.
+   async function facts(name){
+    equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://expenses.micutu.com/'+name);
+    const graph=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())['@graph'];
+    equal(graph.map(x=>x['@type']),['WebPage','BreadcrumbList','WebApplication','FAQPage']);equal(graph[0].url,'https://expenses.micutu.com/'+name);
+    equal(await page.locator('#intrebari summary').allTextContents().then(all=>all.map(x=>x.replace(/\+\s*$/,'').trim())),graph.at(-1).mainEntity.map(q=>q.name));
+   }
    // An address that does not exist, and the way back.
    equal((await page.goto(origin+'/nu/exista')).status(),404);equal(await page.locator('meta[name=robots]').getAttribute('content'),'noindex');
    await page.getByRole('heading',{level:1,name:'Pagina nu există',exact:true}).waitFor();equal(await page.evaluate(()=>document.documentElement.classList.contains('dark')),theme==='dark');
@@ -94,14 +101,22 @@ const base64url=value=>assert.match(value,/^[\w-]+$/);
 
    // The calculator has its own page. It works alone and carries the list to a new account.
    await page.getByRole('heading',{level:1,name:/^Calculator de abonamente/}).waitFor();
-   equal(await page.locator('link[rel=canonical]').getAttribute('href'),'https://expenses.micutu.com/calculator-abonamente');
-   const graph=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())['@graph'];
-   equal(graph.map(x=>x['@type']),['WebPage','BreadcrumbList','WebApplication','FAQPage']);
-   equal(await page.locator('#intrebari summary').allTextContents().then(all=>all.map(x=>x.replace(/\+\s*$/,'').trim())),graph.at(-1).mainEntity.map(q=>q.name));
+   await facts('calculator-abonamente');
    await accessible(page,where+' calculator');
    await page.getByLabel('Cost lunar în lei pentru Netflix').fill('100');await page.getByText('2.100,00',{exact:false}).first().waitFor();checks++;
    await button('Ține evidența lor').click();await page.getByRole('heading',{name:'Cont nou',exact:true}).waitFor();
    equal(new URL(page.url()).pathname+new URL(page.url()).hash,'/');equal(await page.evaluate(()=>JSON.parse(localStorage.calculator).length),3);
+
+   // The 50/30/20 budget, on its own and next to a real month.
+   await page.goto(origin+'/calculator-abonamente');await page.getByRole('link',{name:'Buget 50/30/20',exact:true}).click();await page.getByRole('heading',{level:1,name:'Buget 50/30/20: cum îți împarți salariul?',exact:true}).waitFor();await facts('buget-50-30-20');
+   const saved=()=>page.locator('.mark').textContent();equal(await saved(),'1.000,00');await page.getByLabel('Venit net pe lună, în lei',{exact:true}).fill('6.200,50');equal(await saved(),'1.240,10');
+   await button('60/30/10').click();equal([await saved(),await button('60/30/10').getAttribute('aria-pressed')],['620,05','true']);await accessible(page,where+' budget');
+   await page.getByLabel('Nevoi acum',{exact:true}).fill('4000');equal(await page.getByText('lei mai mult decât câștigi',{exact:false}).count(),0);await page.getByLabel('Dorințe acum',{exact:true}).fill('2500');
+   await page.getByText('Acum 4.000,00 lei, cu 279,70 lei peste plan.',{exact:true}).waitFor();await page.getByText('Cheltuiești cu 299,50 lei mai mult decât câștigi.',{exact:false}).waitFor();checks+=2;await accessible(page,where+' budget compared');
+   await page.getByLabel('Venit net pe lună, în lei',{exact:true}).fill('abc');equal([await saved(),await page.getByText('Acum 4.000,00',{exact:false}).count()],['0,00',0]);
+
+   // Every address of the sitemap is a page that names itself as the original.
+   for(const [,address] of (await (await context.request.get(origin+'/sitemap.xml')).text()).matchAll(/<loc>([^<]+)<\/loc>/g)){const response=await context.request.get(origin+new URL(address).pathname);equal([response.status(),(await response.text()).includes('<link rel="canonical" href="'+address+'"')],[200,true],address);}
 
    // Without a device that holds a passkey the password works as before.
    await button('Prima dată? Creează un cont').isVisible().then(v=>equal(v,false));await page.goto(origin+'/');
@@ -154,6 +169,6 @@ const base64url=value=>assert.match(value,/^[\w-]+$/);
    authed=false;const old=await context.newPage();await old.addInitScript(()=>{delete window.PublicKeyCredential;});await old.goto(origin+'/');await old.getByRole('button',{name:'Conectare',exact:true}).waitFor();equal(await old.getByRole('button',{name:'Intră cu o cheie de acces',exact:true}).count(),0);
    equal(errors,[]);await context.close();
   }
-  console.log('PASS: '+checks+' access assertions: optional passkeys, private calendar link, calculator page, 404 page, mobile and WCAG');
+  console.log('PASS: '+checks+' access assertions: optional passkeys, private calendar link, public tools, 404 page, mobile and WCAG');
  }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 })().catch(error=>{console.error(error);process.exitCode=1;});

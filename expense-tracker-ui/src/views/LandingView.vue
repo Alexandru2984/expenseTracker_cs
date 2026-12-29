@@ -7,6 +7,7 @@ import LoginView from '../components/LoginView.vue'
 import QuestionList from '../components/QuestionList.vue'
 import { questions } from '../lib/questions.js'
 import { clearHash } from '../lib/route.js'
+import { tools } from '../lib/tools.js'
 
 const emit = defineEmits(['login'])
 const { isDark, toggleTheme } = inject('theme')
@@ -66,6 +67,6 @@ const features = [
         <QuestionList :questions="questions" />
       </div></section>
     </main>
-    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/demo" class="link">Demo</a><a href="/calculator-abonamente" class="link">Calculator de abonamente</a><button type="button" class="link" @click="start">Creează un cont</button></footer>
+    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 text-sm text-muted"><p class="mr-auto">Expense Tracker</p><a v-for="tool in tools" :key="tool.path" :href="tool.path" class="link">{{ tool.name }}</a><button type="button" class="link" @click="start">Creează un cont</button></footer>
   </div>
 </template>
