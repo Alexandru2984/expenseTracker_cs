@@ -13,7 +13,7 @@ RUN npm run build
 # Distribution stage — thin Alpine image holding compiled assets.
 # In production, docker-compose uses this as a one-shot init container to
 # populate the Nginx static directory (see deploy.md).
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY --from=build /app/dist /app/dist
 CMD ["sh", "-c", "cp -r /app/dist/. ${DEST:-/srv} && echo 'UI assets copied.'"]
 

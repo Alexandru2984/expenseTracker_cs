@@ -30,6 +30,12 @@ updates:
     schedule: { interval: weekly }
     groups:
       images: { patterns: ["*"] }
+    ignore:
+      # The runtime follows the target framework of the project; both move together, by hand.
+      - dependency-name: "dotnet/*"
+        update-types: [version-update:semver-major]
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker-compose
     directory: /
