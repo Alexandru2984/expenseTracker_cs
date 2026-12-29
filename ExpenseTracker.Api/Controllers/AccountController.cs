@@ -21,13 +21,18 @@ public class AccountController : ControllerBase
     private readonly AuthTokenService _tokens;
     private readonly VerificationService _verification;
     private readonly AccountProof _proof;
+    private readonly BrowserSessions _sessions;
+    private readonly SecurityLog _log;
 
-    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification, AccountProof proof)
+    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification, AccountProof proof,
+        BrowserSessions sessions, SecurityLog log)
     {
         _db = db;
         _tokens = tokens;
         _verification = verification;
         _proof = proof;
+        _sessions = sessions;
+        _log = log;
     }
 
     private Guid GetUserId() =>
@@ -42,7 +47,7 @@ public class AccountController : ControllerBase
         var sessions = await _db.RefreshTokens.AsNoTracking()
             .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > now && !t.TokenHash.StartsWith("finance:"))
             .OrderByDescending(t => t.CreatedAt)
-            .Select(t => new { t.Id, t.CreatedAt, t.ExpiresAt, isCurrent = t.Id == currentId }).Take(100).ToListAsync(ct);
+            .Select(t => new { t.Id, t.CreatedAt, t.StartedAt, t.Device, t.ExpiresAt, isCurrent = t.Id == currentId }).Take(100).ToListAsync(ct);
         return Ok(sessions);
     }
 
@@ -108,10 +113,12 @@ public class AccountController : ControllerBase
 
         // Invalidate every existing session, then re-issue one for this device.
         await RevokeAllSessionsAsync(user.Id);
-        await _db.SaveChangesAsync();
-        var session = await CreateSessionAsync(user);
-        if (transaction is not null) await transaction.CommitAsync();
-        WriteSession(session);
+        var alert = _log.Record(user, SecurityEventKind.PasswordChanged, HttpContext);
+        await _db.SaveChangesAsync(ct);
+        var writeCookies = await _sessions.CreateAsync(user, HttpContext, ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        writeCookies();
+        alert();
 
         return Ok(new { message = "Parola a fost schimbată. Celelalte sesiuni au fost deconectate." });
     }
@@ -172,6 +179,7 @@ public class AccountController : ControllerBase
             if (transaction is not null) await transaction.CommitAsync();
             return Conflict(new ProblemDetails { Title = "Adresa a fost ocupată între timp. Alege alta." });
         }
+        var previousEmail = user.EmailVerified ? user.Email : null;
         user.Email = user.PendingEmail;
         user.EmailVerified = true;
         await NotificationContent.DisableForEmailChange(_db, user.Id);
@@ -179,10 +187,13 @@ public class AccountController : ControllerBase
         await RevokeAllSessionsAsync(user.Id);
         try
         {
+            // The previous address gets the alert: only its owner can tell whether this was a takeover.
+            var alert = _log.Record(user, SecurityEventKind.EmailChanged, HttpContext, previousEmail);
             await _db.SaveChangesAsync();
-            var session = await CreateSessionAsync(user);
+            var writeCookies = await _sessions.CreateAsync(user, HttpContext);
             if (transaction is not null) await transaction.CommitAsync();
-            WriteSession(session);
+            writeCookies();
+            alert();
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Users_Email" })
         {
@@ -208,8 +219,18 @@ public class AccountController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>The newest security events of the account, at most 50.</summary>
+    [HttpGet("security-events")]
+    public async Task<IActionResult> SecurityEvents(CancellationToken ct)
+    {
+        var userId = GetUserId();
+        return Ok(await _db.SecurityEvents.AsNoTracking().Where(e => e.UserId == userId)
+            .OrderByDescending(e => e.OccurredAt).ThenBy(e => e.Id).Take(50)
+            .Select(e => new { e.Id, e.Kind, e.Device, e.OccurredAt }).ToListAsync(ct));
+    }
+
     // POST /api/account/logout-all — revokes every session for the user
-    [HttpPost("logout-all")]
+    [HttpPost("logout-all"), EnableRateLimiting("writes")]
     public async Task<IActionResult> LogoutAll()
     {
         var user = await _db.Users.FindAsync(GetUserId());
@@ -217,6 +238,7 @@ public class AccountController : ControllerBase
         await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync() : null;
         await _verification.LockAccountAsync(user);
         await RevokeAllSessionsAsync(user.Id);
+        _log.Record(user, SecurityEventKind.SignedOutEverywhere, HttpContext);
         await _db.SaveChangesAsync();
         if (transaction is not null) await transaction.CommitAsync();
         _tokens.ClearAuthCookies(Response, Request.IsHttps);
@@ -230,24 +252,4 @@ public class AccountController : ControllerBase
             .ToListAsync();
         foreach (var t in tokens) { t.RevokedAt ??= DateTime.UtcNow; t.WasRotated = false; }
     }
-
-    private async Task<(string access, DateTime accessExpires, string refresh, DateTime refreshExpires)> CreateSessionAsync(User user)
-    {
-        var (rawRefresh, refreshHash, refreshExpires) = _tokens.CreateRefreshToken();
-
-        var session = new RefreshToken
-        {
-            UserId = user.Id,
-            TokenHash = refreshHash,
-            ExpiresAt = refreshExpires
-        };
-        _db.RefreshTokens.Add(session);
-        await _db.SaveChangesAsync();
-        var (accessToken, accessExpires) = _tokens.CreateAccessToken(user, session.Id);
-
-        return (accessToken, accessExpires, rawRefresh, refreshExpires);
-    }
-
-    private void WriteSession((string access, DateTime accessExpires, string refresh, DateTime refreshExpires) session) =>
-        _tokens.WriteAuthCookies(Response, Request.IsHttps, session.access, session.accessExpires, session.refresh, session.refreshExpires);
 }

@@ -40,6 +40,19 @@ public class EmailService
             """);
     }
 
+    public Task SendSecurityAlertAsync(SecurityAlert alert)
+    {
+        var (subject, text) = SecurityAlerts.Compose(alert);
+        var html = string.Concat(text.Split("\n\n").Select(paragraph =>
+            $"<p style=\"color:#333;font-size:15px;line-height:1.5\">{System.Net.WebUtility.HtmlEncode(paragraph)}</p>"));
+        return SendAsync(alert.Email, subject, text, $"""
+            <div style="font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111">
+              <h2 style="margin:0 0 8px">Expense Tracker</h2>
+              {html}
+            </div>
+            """);
+    }
+
     public Task SendCodeAsync(string toEmail, string code, VerificationPurpose purpose)
     {
         var (subject, intro) = purpose switch

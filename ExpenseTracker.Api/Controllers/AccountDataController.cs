@@ -119,5 +119,6 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         await db.MfaLoginChallenges.Where(c=>c.UserId==UserId).LoadAsync(ct);
         await db.NotificationPreferences.Where(p=>p.UserId==UserId).LoadAsync(ct);
         await db.NotificationOutbox.Where(n=>n.UserId==UserId).LoadAsync(ct);
+        await db.SecurityEvents.Where(e=>e.UserId==UserId).LoadAsync(ct);
     }
 }

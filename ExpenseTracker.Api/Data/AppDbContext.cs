@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using ExpenseTracker.Api.Models;
+using ExpenseTracker.Api.Services;
 
 namespace ExpenseTracker.Api.Data;
 
@@ -24,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<NotificationOutbox> NotificationOutbox => Set<NotificationOutbox>();
     public DbSet<MfaRecoveryCode> MfaRecoveryCodes => Set<MfaRecoveryCode>();
     public DbSet<MfaLoginChallenge> MfaLoginChallenges => Set<MfaLoginChallenge>();
+    public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
 
     public Task<User?> FindUserByUsernameAsync(string username)
     {
@@ -114,6 +116,16 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.HasIndex(e => new { e.UserId, e.ExpiresAt });
             entity.ToTable(table=>table.HasCheckConstraint("CK_MfaLoginChallenges_Attempts","\"Attempts\" BETWEEN 0 AND 5"));
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SecurityEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(40);
+            entity.Property(e => e.Device).HasMaxLength(DeviceLabel.MaxLength).IsRequired();
+            entity.HasIndex(e => new { e.UserId, e.OccurredAt });
+            entity.HasIndex(e => e.OccurredAt);
             entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -320,6 +332,9 @@ public class AppDbContext : DbContext
             entity.Property(e => e.TokenHash)
                   .IsRequired()
                   .HasMaxLength(120);
+
+            entity.Property(e => e.Device).IsRequired().HasMaxLength(DeviceLabel.MaxLength).HasDefaultValue("");
+            entity.Property(e => e.StartedAt).HasDefaultValueSql("now()");
 
             entity.HasIndex(e => e.TokenHash).IsUnique();
             entity.HasIndex(e => e.UserId);

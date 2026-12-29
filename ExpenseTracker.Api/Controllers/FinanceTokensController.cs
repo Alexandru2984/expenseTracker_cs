@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ExpenseTracker.Api.Controllers;
 
 [ApiController, Authorize, Route("api/account/finance-tokens")]
-public sealed class FinanceTokensController(AppDbContext db, IConfiguration config, VerificationService verification, AccountProof proof) : ControllerBase
+public sealed class FinanceTokensController(AppDbContext db, IConfiguration config, VerificationService verification, AccountProof proof, SecurityLog log) : ControllerBase
 {
     private Guid UserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
     private bool Enabled => config.GetValue<bool>("FinanceIntegration:Enabled");
@@ -45,8 +45,10 @@ public sealed class FinanceTokensController(AppDbContext db, IConfiguration conf
         var raw = FinanceTokens.Create();
         var row = new RefreshToken { UserId = UserId, TokenHash = FinanceTokens.Hash(raw), ExpiresAt = now.AddDays(request.ValidDays) };
         db.RefreshTokens.Add(row);
+        var alert = log.Record(user, SecurityEventKind.FinanceTokenCreated, HttpContext);
         await db.SaveChangesAsync(ct);
         if (transaction is not null) await transaction.CommitAsync(ct);
+        alert();
         return Ok(new { row.Id, token = raw, row.ExpiresAt }); // raw token is shown once only
     }
 

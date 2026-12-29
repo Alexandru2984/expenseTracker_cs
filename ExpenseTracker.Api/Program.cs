@@ -85,6 +85,8 @@ try
     builder.Services.AddSingleton<MfaSecrets>();
     builder.Services.AddScoped<MfaService>();
     builder.Services.AddScoped<AccountProof>();
+    builder.Services.AddScoped<BrowserSessions>();
+    builder.Services.AddScoped<SecurityLog>();
     builder.Services.AddScoped<AccountArchive>();
 
     // Background housekeeping (skipped under the in-memory test provider, which
@@ -137,7 +139,7 @@ try
                 {
                     if (string.IsNullOrEmpty(context.Token))
                     {
-                        var cookie = context.Request.Cookies[AuthTokenService.AccessCookie];
+                        var cookie = context.Request.Cookies[AuthTokenService.CookieName(AuthTokenService.AccessCookie, context.Request.IsHttps)];
                         if (!string.IsNullOrEmpty(cookie))
                             context.Token = cookie;
                     }
@@ -345,7 +347,8 @@ try
     // any request that lacks one, so the SPA always has a token to send.
     app.Use(async (ctx, next) =>
     {
-        var cookieToken = ctx.Request.Cookies[AuthTokenService.CsrfCookie];
+        var csrfCookie = AuthTokenService.CookieName(AuthTokenService.CsrfCookie, ctx.Request.IsHttps);
+        var cookieToken = ctx.Request.Cookies[csrfCookie];
         var isApi = ctx.Request.Path.StartsWithSegments("/api");
         // /api/auth (login/register/refresh/logout) is exempt: those flows don't
         // act on a pre-existing authenticated cookie session and are already
@@ -376,7 +379,7 @@ try
 
         if (string.IsNullOrEmpty(cookieToken))
         {
-            ctx.Response.Cookies.Append(AuthTokenService.CsrfCookie, AuthTokenService.CreateCsrfToken(),
+            ctx.Response.Cookies.Append(csrfCookie, AuthTokenService.CreateCsrfToken(),
                 new CookieOptions
                 {
                     HttpOnly = false, // readable so the SPA can echo it in the header

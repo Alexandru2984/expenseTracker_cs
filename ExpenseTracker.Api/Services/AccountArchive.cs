@@ -71,7 +71,9 @@ public sealed class AccountArchive(AppDbContext db,TimeProvider clock,AuthTokenS
         await Section("notificationHistory",db.NotificationOutbox.AsNoTracking().Where(n=>n.UserId==userId).OrderBy(n=>n.CreatedAt).ThenBy(n=>n.Id)
             .Select(n=>new {n.Id,n.LocalDate,n.TimeZone,n.State,n.Attempts,n.ErrorCode,n.CreatedAt,n.CompletedAt}),writer,ct);
         await Section("accessHistory",db.RefreshTokens.AsNoTracking().Where(t=>t.UserId==userId).OrderBy(t=>t.CreatedAt).ThenBy(t=>t.Id)
-            .Select(t=>new {kind=t.TokenHash.StartsWith("finance:")?"finance-read-token":"browser-session",t.CreatedAt,t.ExpiresAt,t.RevokedAt,t.WasRotated}),writer,ct);
+            .Select(t=>new {kind=t.TokenHash.StartsWith("finance:")?"finance-read-token":"browser-session",t.Device,t.StartedAt,t.CreatedAt,t.ExpiresAt,t.RevokedAt,t.WasRotated}),writer,ct);
+        await Section("securityEvents",db.SecurityEvents.AsNoTracking().Where(e=>e.UserId==userId).OrderBy(e=>e.OccurredAt).ThenBy(e=>e.Id)
+            .Select(e=>new {e.Id,e.Kind,e.Device,e.OccurredAt}),writer,ct);
         writer.WriteEndObject();await writer.FlushAsync(ct);
         if(transaction is not null)await transaction.CommitAsync(ct);
         destination.Position=0;

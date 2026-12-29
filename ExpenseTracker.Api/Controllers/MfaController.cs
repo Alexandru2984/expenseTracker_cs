@@ -13,7 +13,7 @@ namespace ExpenseTracker.Api.Controllers;
 
 [ApiController, Authorize, Route("api/account/mfa")]
 public sealed class MfaController(AppDbContext db, VerificationService verification, MfaService mfa,
-    MfaSecrets secrets, TimeProvider clock) : ControllerBase
+    MfaSecrets secrets, BrowserSessions sessions, SecurityLog log, TimeProvider clock) : ControllerBase
 {
     private Guid UserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id) ? id : Guid.Empty;
     private IActionResult Invalid() => BadRequest(new ProblemDetails { Title = "Parolă sau cod incorect. Folosește un cod nou ori un cod de rezervă nefolosit." });
@@ -95,8 +95,9 @@ public sealed class MfaController(AppDbContext db, VerificationService verificat
         LoginProtection.Reset(user);
         MfaService.ClearSetup(user);await verification.InvalidateAllAsync(user.Id);
         await mfa.RevokeBrowserSessions(user,ct);var recoveryCodes=await mfa.NewRecovery(user,ct);
-        var write=await mfa.NewSession(user,Response,Request.IsHttps,ct);
-        if(tx is not null)await tx.CommitAsync(ct);write();
+        var alert=log.Record(user,SecurityEventKind.MfaEnabled,HttpContext);
+        var write=await sessions.CreateAsync(user,HttpContext,ct);
+        if(tx is not null)await tx.CommitAsync(ct);write();alert();
         return Ok(new {recoveryCodes});
     }
     [HttpPost("recovery-codes"),EnableRateLimiting("auth")]
@@ -122,14 +123,15 @@ public sealed class MfaController(AppDbContext db, VerificationService verificat
         LoginProtection.Reset(user);
         if(!disable)
         {
-            var recoveryCodes=await mfa.NewRecovery(user,ct);await db.SaveChangesAsync(ct);
+            var recoveryCodes=await mfa.NewRecovery(user,ct);log.Record(user,SecurityEventKind.RecoveryCodesReplaced,HttpContext);await db.SaveChangesAsync(ct);
             if(tx is not null)await tx.CommitAsync(ct);return Ok(new {recoveryCodes});
         }
         user.MfaEnabled=false;user.MfaEpoch=Guid.NewGuid();user.MfaSecret=null;user.MfaLastStep=null;
         user.PasswordHash=PasswordRules.WithoutMfa(user.PasswordHash);MfaService.ClearSetup(user);
         await mfa.RevokeBrowserSessions(user,ct);
         db.MfaRecoveryCodes.RemoveRange(await db.MfaRecoveryCodes.Where(c=>c.UserId==user.Id).ToListAsync(ct));
-        var write=await mfa.NewSession(user,Response,Request.IsHttps,ct);
-        if(tx is not null)await tx.CommitAsync(ct);write();return NoContent();
+        var alert=log.Record(user,SecurityEventKind.MfaDisabled,HttpContext);
+        var write=await sessions.CreateAsync(user,HttpContext,ct);
+        if(tx is not null)await tx.CommitAsync(ct);write();alert();return NoContent();
     }
 }
