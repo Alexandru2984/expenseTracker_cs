@@ -14,7 +14,7 @@ public class RegisterDto : IValidatableObject
     public string Email { get; set; } = string.Empty;
 
     [Required]
-    [StringLength(100, MinimumLength = 8)]
+    [StringLength(100)]
     public string Password { get; set; } = string.Empty;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -60,7 +60,7 @@ public class ResetPasswordDto
     public string Code { get; set; } = string.Empty;
 
     [Required]
-    [StringLength(100, MinimumLength = 8)]
+    [StringLength(100)]
     public string NewPassword { get; set; } = string.Empty;
 }
 

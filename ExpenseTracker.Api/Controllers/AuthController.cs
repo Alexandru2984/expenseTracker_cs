@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -54,12 +53,8 @@ public class AuthController : ControllerBase
                 Detail = "Crearea de conturi noi este momentan dezactivată."
             });
 
-        if (Encoding.UTF8.GetByteCount(dto.Password) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
+        if (PasswordStrength.Problem(dto.Password, dto.Username) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
         var trimmedUsername = dto.Username.Trim();
         var email = dto.Email.Trim().ToLowerInvariant();
@@ -273,12 +268,9 @@ public class AuthController : ControllerBase
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
     {
-        if (Encoding.UTF8.GetByteCount(dto.NewPassword) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
+        // The username is not known to the caller here, so only the address is compared.
+        if (PasswordStrength.Problem(dto.NewPassword, dto.Email.Split('@')[0]) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
         var email = dto.Email.Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);

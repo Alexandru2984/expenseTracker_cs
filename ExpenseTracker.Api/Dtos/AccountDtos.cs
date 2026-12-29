@@ -24,7 +24,7 @@ public class ChangePasswordDto
     public string? Code { get; set; }
 
     [Required]
-    [StringLength(100, MinimumLength = 8)]
+    [StringLength(100)]
     public string NewPassword { get; set; } = string.Empty;
 }
 

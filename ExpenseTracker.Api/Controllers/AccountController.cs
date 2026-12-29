@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -94,15 +93,10 @@ public class AccountController : ControllerBase
     [EnableRateLimiting("auth")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
     {
-        if (Encoding.UTF8.GetByteCount(dto.NewPassword) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
-
         var user = await _db.Users.FindAsync(GetUserId());
         if (user is null) return Unauthorized();
+        if (PasswordStrength.Problem(dto.NewPassword, user.Username) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
         await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
         await _verification.LockAccountAsync(user);

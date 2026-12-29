@@ -208,6 +208,37 @@ public class SecurityHardeningTests(TestApiFactory factory)
     [InlineData(null, "")]
     public void Device_label_contains_only_known_names(string? userAgent, string expected) => Assert.Equal(expected, DeviceLabel.From(userAgent));
 
+    [Theory]
+    [InlineData("short", "ana")]
+    [InlineData("Parola2026!!", "ana")]
+    [InlineData("P4r0l4123456", "ana")]
+    [InlineData("1234567890", "ana")]
+    [InlineData("aaaaaaaaaaaa", "ana")]
+    [InlineData("qwerty!@#$%^&*", "ana")]
+    [InlineData("19900512 1990", "ana")]
+    [InlineData("georgescu2026", "Georgescu")]
+    public void Guessable_passwords_are_rejected(string password, string username) => Assert.NotNull(PasswordStrength.Problem(password, username));
+
+    [Theory]
+    [InlineData("trei cai albastri")]
+    [InlineData("8#2k!9@z%4(1)")]
+    [InlineData("maria merge la mare")]
+    [InlineData("synthetic-password")]
+    public void Reasonable_passwords_are_accepted(string password) => Assert.Null(PasswordStrength.Problem(password, "ana"));
+
+    [Fact]
+    public async Task Weak_passwords_are_refused_by_registration_and_password_change()
+    {
+        var register = await factory.CreateClient().PostAsJsonAsync("/api/auth/register",
+            new { username = "weak_" + Guid.NewGuid().ToString("N"), email = Guid.NewGuid().ToString("N") + "@example.invalid", password = "Parola123456" });
+        Assert.Equal(HttpStatusCode.BadRequest, register.StatusCode);
+        Assert.Contains("ghicit", await register.Content.ReadAsStringAsync());
+        var (client, id) = await Account();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/account/change-password",
+            new { currentPassword = Password, newPassword = "qwerty123456" })).StatusCode);
+        Assert.True(PasswordRules.Verify(Password, (await Stored(id)).PasswordHash));
+    }
+
     [PostgresFact]
     public async Task Cleanup_removes_only_old_unconfirmed_registrations_without_data()
     {

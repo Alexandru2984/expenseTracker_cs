@@ -95,7 +95,7 @@ public class AuthFlowIntegrationTests
     {
         var client = _factory.CreateClient();
         var res = await client.PostAsJsonAsync("/api/auth/register",
-            new { username = "alice", email = "alice@example.com", password = "parola1234" });
+            new { username = "alice", email = "alice@example.com", password = "trei-cai-albastri" });
 
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
@@ -105,10 +105,10 @@ public class AuthFlowIntegrationTests
     {
         var client = _factory.CreateClient();
         await client.PostAsJsonAsync("/api/auth/register",
-            new { username = "bob", email = "bob@example.com", password = "parola1234" });
+            new { username = "bob", email = "bob@example.com", password = "trei-cai-albastri" });
 
         var login = await client.PostAsJsonAsync("/api/auth/login",
-            new { username = "bob", password = "parola1234" });
+            new { username = "bob", password = "trei-cai-albastri" });
 
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
     }
@@ -118,7 +118,7 @@ public class AuthFlowIntegrationTests
     {
         var client = _factory.CreateClient();
         await client.PostAsJsonAsync("/api/auth/register",
-            new { username = "carol", email = "carol@example.com", password = "parola1234" });
+            new { username = "carol", email = "carol@example.com", password = "trei-cai-albastri" });
 
         var login = await client.PostAsJsonAsync("/api/auth/login",
             new { username = "carol", password = "totallyWrong9" });
