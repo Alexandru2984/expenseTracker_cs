@@ -339,11 +339,31 @@ public class PasskeyTests(TestApiFactory factory)
                 UserId = user.Id, Purpose = VerificationPurpose.PasswordReset, ExpiresAt = DateTime.UtcNow.AddMinutes(5),
                 CodeHash = scope.ServiceProvider.GetRequiredService<AuthTokenService>().HashVerificationCode(account, VerificationPurpose.PasswordReset, code)
             });
+            db.PasskeyChallenges.Add(new PasskeyChallenge { UserId = user.Id, Options = "{}", ExpiresAt = DateTime.UtcNow.AddMinutes(5) });
             await db.SaveChangesAsync();
         }
         (await anonymous.PostAsJsonAsync("/api/auth/reset-password", new { email = user.Email, code, newPassword = "third-passkey-secret" })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await SignIn(device)).Response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(link)).StatusCode);
+        Assert.False(await Db(db => db.PasskeyChallenges.AnyAsync(c => c.UserId == user.Id)));
+    }
+
+    [Fact]
+    public async Task A_registration_that_waits_for_a_reset_adds_nothing()
+    {
+        var (client, user) = await Account();
+        var (id, options) = await BeginRegistration(client);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await using var reset = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM \"Users\" WHERE \"Id\" = {user.Id} FOR UPDATE");
+        var registration = client.PostAsJsonAsync("/api/account/passkeys", new { id, credential = new Device().Register(options) });
+        await Task.Delay(500);
+        Assert.False(registration.IsCompleted);
+        await db.PasskeyChallenges.Where(c => c.UserId == user.Id).ExecuteDeleteAsync();
+        await reset.CommitAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await registration).StatusCode);
+        Assert.False(await Db(context => context.Passkeys.AnyAsync(p => p.UserId == user.Id)));
     }
 
     [Theory]

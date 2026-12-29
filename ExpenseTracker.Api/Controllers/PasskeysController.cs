@@ -43,11 +43,15 @@ public sealed class PasskeysController(AppDbContext db, PasskeyService passkeys,
     public async Task<IActionResult> Register(RegisterPasskeyDto dto, CancellationToken ct)
     {
         if (!passkeys.Available) return NotFound();
-        if (await passkeys.FinishRegistrationAsync(dto.Id!.Value, UserId, dto.Credential!.Value, ct) is not { } passkey)
-            return BadRequest(new ProblemDetails { Title = "Cheia de acces nu a putut fi verificată. Încearcă din nou." });
         if (await db.Users.FindAsync([UserId], ct) is not { } user) return Unauthorized();
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
         await verification.LockAccountAsync(user);
+        // Under the lock: a password reset removes open challenges, so an answer that was on its way adds nothing after it.
+        if (await passkeys.FinishRegistrationAsync(dto.Id!.Value, UserId, dto.Credential!.Value, ct) is not { } passkey)
+        {
+            if (transaction is not null) await transaction.CommitAsync(ct); // The challenge is used up.
+            return BadRequest(new ProblemDetails { Title = "Cheia de acces nu a putut fi verificată. Încearcă din nou." });
+        }
         if (await FullAsync(ct)) return Full();
         if (await db.Passkeys.AnyAsync(p => p.CredentialId == passkey.CredentialId, ct))
             return Conflict(new ProblemDetails { Title = "Această cheie de acces este deja înregistrată." });

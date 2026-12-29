@@ -296,6 +296,7 @@ public class AuthController : ControllerBase
 
         // Recovery takes away every way in, because the owner cannot tell which ones a stranger has added.
         _db.Passkeys.RemoveRange(await _db.Passkeys.Where(p => p.UserId == user.Id).ToListAsync());
+        _db.PasskeyChallenges.RemoveRange(await _db.PasskeyChallenges.Where(c => c.UserId == user.Id).ToListAsync());
         _db.CalendarFeeds.RemoveRange(await _db.CalendarFeeds.Where(f => f.UserId == user.Id).ToListAsync());
 
         var alert = _log.Record(user, SecurityEventKind.PasswordReset, HttpContext);
