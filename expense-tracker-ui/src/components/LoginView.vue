@@ -1,8 +1,10 @@
 <script setup>
 import { isEmailCode } from '../emailCode'
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { KeyRound } from 'lucide-vue-next'
 import { authApi } from '../api.js'
 import { useCooldown } from '../useCooldown.js'
+import { passkeyProblem, passkeysSupported, usePasskey } from '../lib/passkeys.js'
 
 const emit = defineEmits(['login'])
 defineExpose({ register: () => { go('register'); nextTick(() => document.getElementById('login-username')?.focus()) } })
@@ -69,6 +71,23 @@ async function submit() {
   } finally {
     loading.value = false
   }
+}
+
+// Optional: the button is there for whoever has added a passkey in the settings.
+const passkeys = ref(false)
+let prompt
+onMounted(() => { passkeys.value = passkeysSupported() })
+onUnmounted(() => prompt?.abort())
+async function signInWithPasskey() {
+  if (loading.value) return
+  error.value = ''; info.value = ''; loading.value = true; prompt = new AbortController()
+  try {
+    const { data } = await authApi.passkeyOptions()
+    const credential = await usePasskey(data.publicKey, prompt.signal)
+    const response = await authApi.passkeyLogin({ id: data.id, credential })
+    emit('login', response.data)
+  } catch (e) { error.value = passkeyProblem(e) ?? apiError(e) }
+  finally { loading.value = false }
 }
 
 function apiError(e) {
@@ -234,6 +253,7 @@ const submitLabel = computed(() => {
       </div>
       <button type="submit" class="btn w-full" :disabled="loading">{{ submitLabel }}</button>
     </form>
+    <button v-if="passkeys && mode === 'login'" type="button" class="btn-line w-full mt-3" :disabled="loading" @click="signInWithPasskey"><KeyRound :size="17" aria-hidden="true" /> Intră cu o cheie de acces</button>
 
     <div class="mt-3 flex flex-wrap gap-x-6">
       <template v-if="mode === 'login'">

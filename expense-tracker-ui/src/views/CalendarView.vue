@@ -1,12 +1,13 @@
 <script setup>
 import { computed, inject, ref, watch } from 'vue'
-import { Download } from 'lucide-vue-next'
+import { Download, Smartphone } from 'lucide-vue-next'
 import { reportsApi, subscriptionsApi } from '../api.js'
 import { download } from '../lib/download.js'
 import { addDays, daysInMonth, money, plural, thisMonth, today, weekday } from '../lib/format.js'
 import { canceled } from '../lib/problem.js'
 import { useAlive, useResource } from '../lib/resource.js'
 import { toast } from '../lib/toast.js'
+import CalendarFeedDialog from '../components/CalendarFeedDialog.vue'
 import MonthStepper from '../components/MonthStepper.vue'
 
 const { revision, openEntry } = inject('workspace')
@@ -36,7 +37,7 @@ function move(event, step) {
   event.preventDefault(); selected.value = next
   grid.value?.querySelector(`[data-day="${next}"]`)?.focus()
 }
-const exporting = ref(false)
+const exporting = ref(false), feed = ref(false)
 async function exportCalendar() {
   if (exporting.value) return
   exporting.value = true
@@ -49,8 +50,12 @@ async function exportCalendar() {
 <template>
   <div class="flex flex-wrap items-center justify-between gap-4">
     <h1>Calendar</h1>
-    <button type="button" class="btn-line" :disabled="exporting" @click="exportCalendar"><Download :size="17" aria-hidden="true" /> {{ exporting ? 'Se exportă…' : 'Exportă .ics' }}</button>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn-line" @click="feed = true"><Smartphone :size="17" aria-hidden="true" /> Pune-l pe telefon</button>
+      <button type="button" class="btn-line" :disabled="exporting" @click="exportCalendar"><Download :size="17" aria-hidden="true" /> {{ exporting ? 'Se exportă…' : 'Exportă .ics' }}</button>
+    </div>
   </div>
+  <CalendarFeedDialog v-if="feed" @close="feed = false" />
   <div class="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 mt-6">
     <MonthStepper v-model="month" future />
     <p v-if="count">{{ plural(count, 'plată', 'plăți') }} de făcut: <strong class="num"><span class="mark">{{ due.join(' + ') }}</span></strong></p>
