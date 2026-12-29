@@ -1,3 +1,6 @@
+using ExpenseTracker.Api.Infrastructure;
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
 using System.Net;
 using System.Net.Http.Json;
 using ExpenseTracker.Api.Data;
@@ -262,5 +265,20 @@ public class SecurityHardeningTests(TestApiFactory factory)
         var stored = check.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.Equal(new[] { recent.Id, verified.Id, withData.Id }.Order(), (await stored.Users.Where(u => ids.Contains(u.Id)).Select(u => u.Id).ToListAsync()).Order());
         Assert.Single(await stored.SecurityEvents.Where(e => e.UserId == verified.Id).ToListAsync());
+    }
+
+    [Fact]
+    public void Rate_limits_follow_the_verified_account_and_otherwise_the_address()
+    {
+        static HttpContext Request(string? account, bool verified)
+        {
+            var identity = account is null ? new ClaimsIdentity() : new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, account)], verified ? "test" : null);
+            return new DefaultHttpContext { User = new ClaimsPrincipal(identity), Connection = { RemoteIpAddress = IPAddress.Parse("203.0.113.7") } };
+        }
+        var id = Guid.NewGuid();
+        Assert.Equal($"account:{id}", ClientIp.AccountPartition(Request(id.ToString(), true)));
+        Assert.Null(ClientIp.AccountPartition(Request(id.ToString(), false)));
+        Assert.Null(ClientIp.AccountPartition(Request("not-an-id", true)));
+        Assert.Null(ClientIp.AccountPartition(Request(null, false)));
     }
 }

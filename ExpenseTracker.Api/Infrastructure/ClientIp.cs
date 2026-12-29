@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 namespace ExpenseTracker.Api.Infrastructure;
 
 /// <summary>
@@ -17,6 +19,10 @@ public static class ClientIp
         return address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
             ? new System.Net.IPNetwork(Network(address), 64).ToString() : address.ToString();
     }
+
+    /// <summary>The verified account of the request, or null for anonymous requests.</summary>
+    public static string? AccountPartition(HttpContext ctx) =>
+        ctx.User.Identity?.IsAuthenticated == true && Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? $"account:{id}" : null;
 
     private static System.Net.IPAddress Network(System.Net.IPAddress address)
     {
