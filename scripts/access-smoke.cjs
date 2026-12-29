@@ -6,7 +6,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
-const {open,signOut}=require('./ui-navigation.cjs');
+const {open,signOut,settled}=require('./ui-navigation.cjs');
 const username='ioana',proofWord='synthetic-private-password',accountContext='C'.repeat(64),key='k'.repeat(43);
 const types={'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const challenge=n=>Buffer.from('challenge-'+n+'-'.repeat(20)).toString('base64url');
@@ -25,7 +25,7 @@ const base64url=value=>assert.match(value,/^[\w-]+$/);
  const equal=(actual,expected,message)=>{assert.deepEqual(actual,expected,message);checks++;};
  async function accessible(page,where,include){
   let builder=new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa']);if(include)builder=builder.include(include);
-  const audit=await builder.analyze();equal(audit.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[],where);
+  await settled(page);const audit=await builder.analyze();equal(audit.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)})),[],where);
   equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,where+' overflows');
  }
  try{

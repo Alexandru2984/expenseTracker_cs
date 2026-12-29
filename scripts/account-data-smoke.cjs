@@ -4,7 +4,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
-const {signOut}=require('./ui-navigation.cjs');
+const {signOut,settled}=require('./ui-navigation.cjs');
 const username='D'.repeat(50),password='synthetic-private-password',accountContext='A'.repeat(64);
 const archive={format:'expense-tracker-account',schemaVersion:1,profile:{username},subscriptions:[{name:'private archive <img src=x onerror="window.__archiveXss=true">'}]};
 (async()=>{
@@ -81,6 +81,7 @@ const archive={format:'expense-tracker-account',schemaVersion:1,profile:{usernam
    await panel.getByLabel('Numele contului pentru ștergere',{exact:true}).fill(username);assert.equal(await destroy.isDisabled(),false);checks++;
    assert.ok(await panel.getByText(/Datele deja importate în Finance F#/).isVisible());assert.ok(await panel.getByText(/Backupurile și logurile existente/).isVisible());checks+=2;
    await page.waitForFunction(()=>!document.querySelector('.fixed[aria-live="polite"]')?.textContent?.trim());
+   await settled(page);
    const audit=await new AxeBuilder({page}).include('[role="dialog"]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
    assert.deepEqual(audit.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target),details:v.nodes.map(n=>n.failureSummary)})),[],width+'/'+theme);checks++;
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);checks++;

@@ -5,7 +5,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
-const {signOut}=require('./ui-navigation.cjs');
+const {signOut,settled}=require('./ui-navigation.cjs');
 const secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',password='synthetic-mfa-password',contextId='A'.repeat(64);
 const codes=Array.from({length:10},(_,i)=>'ABCDE-F0123-45678-'+String(i).padStart(5,'0'));
 (async()=>{
@@ -79,6 +79,7 @@ const codes=Array.from({length:10},(_,i)=>'ABCDE-F0123-45678-'+String(i).padStar
     // after busy state has settled, rather than mixing two DOM states in axe.
     await page.waitForFunction(()=>{const button=document.querySelector('section[aria-labelledby="mfa-title"] button[type="submit"]');return !button||(!button.disabled&&getComputedStyle(button).opacity==='1');});
     await page.waitForFunction(()=>!document.querySelector('.fixed[aria-live="polite"]')?.textContent?.trim());
+    await settled(page);
     const result=await new AxeBuilder({page}).include(selector).withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
     assert.deepEqual(result.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target),details:v.nodes.map(n=>n.failureSummary)})),[],width+'/'+theme);checks++;
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);checks++;
