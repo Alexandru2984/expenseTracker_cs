@@ -206,6 +206,27 @@ public class ExpenseTests(TestApiFactory factory)
     }
 
     [Fact]
+    public async Task Names_and_categories_are_listed_alphabetically_in_Romanian()
+    {
+        var (client, owner) = await TestAccount.Create(factory);
+        string[] sorted = ["altele", "Bancă", "iCloud", "Internet", "Întreținere", "Sala", "Școală", "Transport", "Țuică", "Ziare"];
+        foreach (var name in sorted.Reverse())
+        {
+            await Subscription(owner, Today.AddDays(3), s => { s.Name = name; s.Category = name; });
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/budgets", new { currency = "RON", category = name, monthlyLimit = 10 })).StatusCode);
+        }
+        async Task<string?[]> Listed(string url, string field)
+        {
+            var json = await client.GetFromJsonAsync<JsonElement>(url);
+            return (json.ValueKind == JsonValueKind.Array ? json : json.GetProperty("items")).EnumerateArray().Select(x => x.GetProperty(field).GetString()).ToArray();
+        }
+        Assert.Equal(sorted, await Listed("/api/subscriptions", "name"));
+        Assert.Equal(sorted, await Listed("/api/subscriptions?sortBy=category", "category"));
+        Assert.Equal(sorted.Reverse(), await Listed("/api/subscriptions?sortDesc=true", "name"));
+        Assert.Equal(sorted, await Listed("/api/budgets", "category"));
+    }
+
+    [Fact]
     public async Task Paying_records_the_expense_once_and_moves_the_due_date()
     {
         var (client, owner) = await TestAccount.Create(factory); var (other, _) = await TestAccount.Create(factory);
