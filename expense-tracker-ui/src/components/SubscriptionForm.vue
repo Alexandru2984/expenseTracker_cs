@@ -1,5 +1,10 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { plain } from '../lib/categories.js'
+import { currencies } from '../lib/entries.js'
+import { today } from '../lib/format.js'
+import { services } from '../lib/services.js'
+import BaseDialog from './BaseDialog.vue'
 
 const props = defineProps({
   editingItem: {
@@ -17,13 +22,15 @@ const empty = () => ({
   cost: '',
   currency: 'RON',
   billingPeriod: 'Monthly',
-  nextBillingDate: new Date().toISOString().slice(0, 10),
+  nextBillingDate: today(),
   category: '',
   isActive: true,
+  autoRecord: false,
   details: { notes: '', providerUrl: '', trialEndsOn: null }
 })
 
 const form = ref(empty())
+const currencyOptions = computed(() => [...new Set([...currencies, form.value.currency])])
 
 watch(
   () => props.editingItem ?? props.initialItem,
@@ -41,6 +48,17 @@ watch(
   { immediate: true }
 )
 
+// A known service fills in what is the same for everyone. The price stays with the person.
+const matches = computed(() => {
+  const text = plain(form.value.name)
+  if (props.editingItem || props.initialItem) return []
+  return text ? services.filter(s => plain(s.name).includes(text) && plain(s.name) !== text).slice(0, 6) : services.slice(0, 6)
+})
+function choose(service) {
+  form.value.name = service.name; form.value.category = service.category; form.value.details.providerUrl = service.url
+  document.getElementById('subscription-cost')?.focus()
+}
+
 function handleSubmit() {
   if (props.busy) return
   const payload = {
@@ -54,139 +72,59 @@ function handleSubmit() {
 </script>
 
 <template>
-  <div id="subscription-form" class="bg-white dark:bg-gray-900 rounded-3xl p-5 sm:p-6 border border-gray-100 dark:border-gray-800 shadow-xl shadow-indigo-500/5">
-    <h2 class="text-xl font-bold dark:text-white mb-6">
-      {{ editingItem ? 'Editează abonament' : 'Abonament nou' }}
-    </h2>
-
+  <BaseDialog id="subscription-form" :title="editingItem ? 'Editează abonament' : 'Abonament nou'" @close="emit('cancel')">
     <form @submit.prevent="handleSubmit">
-      <fieldset :disabled="busy" class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-      <!-- Name -->
-      <div class="sm:col-span-2">
-        <label for="subscription-name" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Nume</label>
-        <input
-          id="subscription-name"
-          maxlength="100"
-          v-model="form.name"
-          required
-          placeholder="Netflix, Spotify, VPS..."
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition"
-        />
-      </div>
-
-      <!-- Cost -->
-      <div>
-        <label for="subscription-cost" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">{{ form.details.trialEndsOn ? 'Cost după probă' : 'Cost' }}</label>
-        <input
-          id="subscription-cost"
-          max="1000000"
-          v-model="form.cost"
-          type="number"
-          step="0.01"
-          min="0"
-          required
-          placeholder="0.00"
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition"
-        />
-      </div>
-
-      <!-- Currency -->
-      <div>
-        <label for="subscription-currency" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Valută</label>
-        <select
-          id="subscription-currency"
-          v-model="form.currency"
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white outline-none focus:ring-2 ring-indigo-500/20 transition"
-        >
-          <option>RON</option>
-          <option>EUR</option>
-          <option>USD</option>
-          <option>GBP</option>
-          <option>CHF</option>
-        </select>
-      </div>
-
-      <!-- Billing Period -->
-      <div>
-        <label for="subscription-period" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Frecvență</label>
-        <select
-          id="subscription-period"
-          v-model="form.billingPeriod"
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white outline-none focus:ring-2 ring-indigo-500/20 transition"
-        >
-          <option value="Monthly">Lunar</option>
-          <option value="Yearly">Anual</option>
-        </select>
-      </div>
-
-      <!-- Next Billing Date -->
-      <div>
-        <label for="subscription-date" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Următoarea plată</label>
-        <input
-          id="subscription-date"
-          :min="form.details.trialEndsOn || '1900-01-01'"
-          max="9998-12-31"
-          v-model="form.nextBillingDate"
-          type="date"
-          required
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white outline-none focus:ring-2 ring-indigo-500/20 transition"
-        />
-      </div>
-
-      <!-- Category -->
-      <div>
-        <label for="subscription-category" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Categorie</label>
-        <input
-          id="subscription-category"
-          maxlength="100"
-          v-model="form.category"
-          placeholder="Streaming, SaaS..."
-          class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition"
-        />
-      </div>
-
-      <!-- IsActive -->
-      <div class="flex items-center gap-3 sm:col-span-2">
-        <input
-          id="isActive"
-          v-model="form.isActive"
-          type="checkbox"
-          class="w-5 h-5 rounded-lg border-none bg-gray-50 dark:bg-gray-800 text-indigo-600 focus:ring-offset-0 focus:ring-2 ring-indigo-500/20 transition"
-        />
-        <label for="isActive" class="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Activ</label>
-      </div>
-
-      <!-- Buttons -->
-      <div>
-        <label for="subscription-trial" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Final perioadă de probă (opțional)</label>
-        <input id="subscription-trial" v-model="form.details.trialEndsOn" type="date" min="1900-01-01" max="9998-12-31" class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white outline-none focus:ring-2 ring-indigo-500/20" />
-        <p class="text-xs text-gray-600 dark:text-gray-300 mt-2">Alege prima scadență la finalul probei sau mai târziu.</p>
-      </div>
-      <div>
-        <label for="subscription-provider" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Pagina furnizorului (opțional)</label>
-        <input id="subscription-provider" v-model="form.details.providerUrl" type="url" maxlength="2048" placeholder="https://furnizor.example/cont" class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20" />
-      </div>
-      <div class="sm:col-span-2">
-        <label for="subscription-notes" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1.5 ml-1">Note personale (opțional)</label>
-        <textarea id="subscription-notes" v-model="form.details.notes" maxlength="2000" rows="3" placeholder="Plan, condiții de reînnoire, lucruri de verificat…" class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-2.5 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20" />
-        <p class="text-xs text-gray-600 dark:text-gray-300 mt-1">{{ form.details.notes?.length ?? 0 }} / 2000 caractere</p>
-      </div>
-      <div class="sm:col-span-2 flex gap-4 pt-2">
-        <button
-          type="submit"
-          class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-500/20 transition-all active:scale-[0.98]"
-        >
-          {{ busy ? 'Se salvează…' : editingItem ? 'Salvează modificările' : 'Adaugă abonament' }}
-        </button>
-        <button
-          type="button"
-          @click="emit('cancel')"
-          class="flex-1 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 font-bold py-3 rounded-xl transition"
-        >
-          Anulează
-        </button>
-      </div>
+      <fieldset :disabled="busy" class="grid grid-cols-2 gap-x-4 gap-y-5">
+        <div class="col-span-2">
+          <label for="subscription-name" class="label">Nume</label>
+          <input id="subscription-name" v-model="form.name" data-autofocus maxlength="100" required autocomplete="off" placeholder="Netflix, Spotify, VPS…" class="field mt-1.5" />
+          <div v-if="matches.length" class="flex flex-wrap gap-2 mt-2" role="group" aria-label="Servicii cunoscute">
+            <button v-for="s in matches" :key="s.name" type="button" class="min-h-10 px-3 rounded-full border border-line text-sm font-semibold hover:bg-soft" @click="choose(s)">{{ s.name }}</button>
+          </div>
+        </div>
+        <div>
+          <label for="subscription-cost" class="label">{{ form.details.trialEndsOn ? 'Cost după probă' : 'Cost' }}</label>
+          <input id="subscription-cost" v-model="form.cost" type="number" step="0.01" min="0" max="1000000" inputmode="decimal" required placeholder="0.00" class="field num mt-1.5" />
+        </div>
+        <div>
+          <label for="subscription-currency" class="label">Valută</label>
+          <select id="subscription-currency" v-model="form.currency" class="field mt-1.5"><option v-for="c in currencyOptions" :key="c">{{ c }}</option></select>
+        </div>
+        <div>
+          <label for="subscription-period" class="label">Frecvență</label>
+          <select id="subscription-period" v-model="form.billingPeriod" class="field mt-1.5"><option value="Monthly">Lunar</option><option value="Yearly">Anual</option></select>
+        </div>
+        <div>
+          <label for="subscription-date" class="label">Următoarea plată</label>
+          <input id="subscription-date" v-model="form.nextBillingDate" type="date" required :min="form.details.trialEndsOn || '1900-01-01'" max="9998-12-31" class="field mt-1.5" />
+        </div>
+        <div class="col-span-2">
+          <label for="subscription-category" class="label">Categorie</label>
+          <input id="subscription-category" v-model="form.category" maxlength="100" placeholder="Streaming, SaaS…" class="field mt-1.5" />
+        </div>
+        <div class="col-span-2">
+          <label for="isActive" class="check"><input id="isActive" v-model="form.isActive" type="checkbox" /> <span class="font-semibold">Activ</span></label>
+          <label for="subscription-auto" class="check"><input id="subscription-auto" v-model="form.autoRecord" type="checkbox" aria-describedby="subscription-auto-help" /> <span><span class="font-semibold">Înregistrează plata automat</span><span id="subscription-auto-help" class="block hint">În ziua scadenței adăugăm costul la cheltuieli și trecem la data următoare. Nu se plătește nimic la furnizor.</span></span></label>
+        </div>
+        <div class="col-span-2 sm:col-span-1">
+          <label for="subscription-trial" class="label">Final perioadă de probă (opțional)</label>
+          <input id="subscription-trial" v-model="form.details.trialEndsOn" type="date" min="1900-01-01" max="9998-12-31" class="field mt-1.5" />
+          <p class="hint mt-1.5">Alege prima scadență la finalul probei sau mai târziu.</p>
+        </div>
+        <div class="col-span-2 sm:col-span-1">
+          <label for="subscription-provider" class="label">Pagina furnizorului (opțional)</label>
+          <input id="subscription-provider" v-model="form.details.providerUrl" type="url" maxlength="2048" placeholder="https://furnizor.example/cont" class="field mt-1.5" />
+        </div>
+        <div class="col-span-2">
+          <label for="subscription-notes" class="label">Note personale (opțional)</label>
+          <textarea id="subscription-notes" v-model="form.details.notes" maxlength="2000" rows="3" placeholder="Plan, condiții de reînnoire, lucruri de verificat…" class="field mt-1.5" />
+          <p class="hint mt-1">{{ form.details.notes?.length ?? 0 }} / 2000 caractere</p>
+        </div>
+        <div class="col-span-2 flex flex-wrap gap-3 pb-2">
+          <button type="submit" class="btn flex-1 whitespace-nowrap">{{ busy ? 'Se salvează…' : editingItem ? 'Salvează modificările' : 'Adaugă abonament' }}</button>
+          <button type="button" class="btn-line flex-1" @click="emit('cancel')">Anulează</button>
+        </div>
       </fieldset>
     </form>
-  </div>
+  </BaseDialog>
 </template>

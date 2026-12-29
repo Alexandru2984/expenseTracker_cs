@@ -1,10 +1,11 @@
 <script setup>
 import { isEmailCode } from '../emailCode'
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { authApi } from '../api.js'
 import { useCooldown } from '../useCooldown.js'
 
 const emit = defineEmits(['login'])
+defineExpose({ register: () => { go('register'); nextTick(() => document.getElementById('login-username')?.focus()) } })
 
 // 'login' | 'register' | 'verify' | 'forgot' | 'reset'
 const mode = ref('login')
@@ -26,14 +27,14 @@ const cooldown = useCooldown()
 const retrySeconds = cooldown.remaining
 
 const titles = {
-  login: 'Conectează-te pentru a continua.',
-  register: 'Creează un cont nou.',
-  verify: 'Verifică-ți adresa de email.',
-  forgot: 'Resetare parolă.',
-  reset: 'Introdu codul și noua parolă.',
-  mfa: 'Verificare în doi pași.'
+  login: 'Intră în cont',
+  register: 'Cont nou',
+  verify: 'Verifică adresa de email',
+  forgot: 'Resetează parola',
+  reset: 'Alege o parolă nouă',
+  mfa: 'Verificare în doi pași'
 }
-const subtitle = computed(() => titles[mode.value])
+const title = computed(() => titles[mode.value])
 
 function go(next) {
   if (loading.value) return
@@ -106,8 +107,8 @@ async function doRegister() {
     error.value = 'Completează toate câmpurile.'
     return
   }
-  if (password.value.length < 8) {
-    error.value = 'Parola trebuie să aibă minim 8 caractere.'
+  if (password.value.length < 10) {
+    error.value = 'Parola trebuie să aibă minim 10 caractere.'
     return
   }
   const res = await authApi.register({
@@ -166,8 +167,8 @@ async function doReset() {
     error.value = 'Codul are 10 caractere.'
     return
   }
-  if (newPassword.value.length < 8) {
-    error.value = 'Parola trebuie să aibă minim 8 caractere.'
+  if (newPassword.value.length < 10) {
+    error.value = 'Parola trebuie să aibă minim 10 caractere.'
     return
   }
   await authApi.resetPassword({
@@ -182,7 +183,7 @@ async function doReset() {
 }
 
 const submitLabel = computed(() => {
-  if (loading.value) return 'Se procesează...'
+  if (loading.value) return 'Se procesează…'
   return {
     login: 'Conectare',
     register: 'Creează cont',
@@ -195,111 +196,55 @@ const submitLabel = computed(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-gray-50 dark:bg-gray-950 flex items-center justify-center p-4 transition-colors">
-    <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-6 sm:p-8 w-full max-w-sm shadow-xl">
-      <div class="flex items-center gap-3 mb-6">
-        <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center text-sm font-bold text-white shadow-lg shadow-indigo-500/20">$</div>
-        <h1 class="text-xl font-bold dark:text-white">Expense Tracker</h1>
+  <section aria-labelledby="login-title" class="rounded-xl border-2 border-ink bg-bg p-5 sm:p-7">
+    <h2 id="login-title">{{ title }}</h2>
+    <p v-if="error" role="alert" class="notice-bad mt-4">{{ error }}</p>
+    <p v-if="info" role="status" class="notice mt-4">{{ info }}</p>
+
+    <form class="space-y-4 mt-5" @submit.prevent="submit">
+      <template v-if="mode === 'mfa'">
+        <label for="login-mfa-code" class="label">{{ recoveryMode ? 'Cod de recuperare' : 'Cod din autentificator' }}</label>
+        <input id="login-mfa-code" v-model="mfaCode" :disabled="loading" required :maxlength="recoveryMode ? 30 : 6" :pattern="recoveryMode ? undefined : '[0-9]{6}'" :inputmode="recoveryMode ? 'text' : 'numeric'" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" class="field text-center" />
+        <button type="button" class="link" :disabled="loading" @click="recoveryMode = !recoveryMode; mfaCode = ''">{{ recoveryMode ? 'Folosește aplicația de autentificare' : 'Folosește un cod de recuperare' }}</button>
+        <p class="hint">Codurile de recuperare sunt de unică folosință. Dacă ai folosit deja codul din aplicație, așteaptă următorul cod.</p>
+      </template>
+      <div v-if="mode === 'login' || mode === 'register'">
+        <label for="login-username" class="label">Username</label>
+        <input id="login-username" v-model="username" :disabled="loading" required maxlength="50" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" class="field mt-1.5" />
       </div>
-
-      <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">{{ subtitle }}</p>
-
-      <div v-if="error" role="alert" class="bg-red-500/10 border border-red-500/30 text-red-500 rounded-xl p-3 text-xs mb-4 font-medium">
-        {{ error }}
+      <div v-if="mode === 'register' || mode === 'forgot'">
+        <label for="login-email" class="label">Email</label>
+        <input id="login-email" v-model="email" :disabled="loading" required maxlength="256" type="email" autocomplete="email" class="field mt-1.5" />
       </div>
-      <div v-if="info" role="status" class="bg-indigo-500/10 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 rounded-xl p-3 text-xs mb-4 font-medium">
-        {{ info }}
+      <p v-if="mode === 'verify'" class="text-sm">Cont: <strong>{{ verifyUsername }}</strong></p>
+      <p v-if="mode === 'reset'" class="text-sm">Email: <strong>{{ resetEmail }}</strong></p>
+      <div v-if="mode === 'verify' || mode === 'reset'">
+        <label for="login-code" class="label">Codul din email</label>
+        <input id="login-code" v-model="code" :disabled="loading" required autocapitalize="characters" spellcheck="false" maxlength="16" autocomplete="one-time-code" placeholder="ABCDE-12345" class="field mt-1.5 text-center uppercase" />
       </div>
-
-      <form @submit.prevent="submit" class="space-y-4">
-        <div v-if="mode === 'mfa'" class="space-y-3">
-          <label for="login-mfa-code" class="block text-xs font-bold text-gray-600 dark:text-gray-300">{{ recoveryMode ? 'Cod de recuperare' : 'Cod din autentificator' }}</label>
-          <input id="login-mfa-code" v-model="mfaCode" :disabled="loading" required :maxlength="recoveryMode ? 30 : 6" :pattern="recoveryMode ? undefined : '[0-9]{6}'" :inputmode="recoveryMode ? 'text' : 'numeric'" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" class="w-full min-w-0 bg-gray-50 dark:bg-gray-800 rounded-xl px-4 py-3 text-gray-900 dark:text-white text-center" />
-          <button type="button" @click="recoveryMode = !recoveryMode; mfaCode = ''" :disabled="loading" class="text-xs underline text-indigo-700 dark:text-indigo-300">{{ recoveryMode ? 'Folosește aplicația de autentificare' : 'Folosește un cod de recuperare' }}</button>
-          <p class="text-xs text-gray-600 dark:text-gray-300">Codurile de recuperare sunt de unică folosință. Dacă ai folosit deja codul din aplicație, așteaptă următorul cod.</p>
-        </div>
-        <!-- Username (login / register) -->
-        <div v-if="mode === 'login' || mode === 'register'">
-          <label for="login-username" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Username</label>
-          <input id="login-username" :disabled="loading" required v-model="username" maxlength="50" type="text" autocomplete="username" placeholder="Nume utilizator"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
-        </div>
-
-        <!-- Email (register / forgot) -->
-        <div v-if="mode === 'register' || mode === 'forgot'">
-          <label for="login-email" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Email</label>
-          <input id="login-email" :disabled="loading" required v-model="email" maxlength="256" type="email" autocomplete="email" placeholder="adresa@email.com"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
-        </div>
-
-        <!-- Account being verified / reset (read-only context) -->
-        <div v-if="mode === 'verify'" class="text-xs text-gray-500 dark:text-gray-400 -mt-1">
-          Cont: <span class="font-bold text-gray-700 dark:text-gray-200">{{ verifyUsername }}</span>
-        </div>
-        <div v-if="mode === 'reset'" class="text-xs text-gray-500 dark:text-gray-400 -mt-1">
-          Email: <span class="font-bold text-gray-700 dark:text-gray-200">{{ resetEmail }}</span>
-        </div>
-
-        <!-- Code (verify / reset) -->
-        <div v-if="mode === 'verify' || mode === 'reset'">
-          <label for="login-code" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Codul din email</label>
-          <input id="login-code" :disabled="loading" required v-model="code" autocapitalize="characters" spellcheck="false" maxlength="16" autocomplete="one-time-code" placeholder="ABCDE-12345"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 text-center text-lg uppercase tracking-widest dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
-        </div>
-
-        <!-- Password (login / register) -->
-        <div v-if="mode === 'login' || mode === 'register'">
-          <label for="login-password" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Parolă</label>
-          <input id="login-password" :disabled="loading" required v-model="password" maxlength="128" type="password" :autocomplete="mode === 'register' ? 'new-password' : 'current-password'"
-            :placeholder="mode === 'register' ? 'Minim 8 caractere' : 'Parola ta'"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
-        </div>
-
-        <!-- New password (reset) -->
-        <div v-if="mode === 'reset'">
-          <label for="login-new-password" class="block text-xs font-bold text-gray-400 uppercase mb-1.5 ml-1">Parolă nouă</label>
-          <input id="login-new-password" :disabled="loading" required v-model="newPassword" minlength="8" maxlength="100" type="password" autocomplete="new-password" placeholder="Minim 8 caractere"
-            class="w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4 py-3 dark:text-white placeholder-gray-400 outline-none focus:ring-2 ring-indigo-500/20 transition" />
-        </div>
-
-        <button type="submit" :disabled="loading"
-          class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-500/20 transition-all active:scale-[0.98]">
-          {{ submitLabel }}
-        </button>
-      </form>
-
-      <!-- Contextual links -->
-      <div class="mt-6 text-center space-y-2">
-        <template v-if="mode === 'login'">
-          <button @click="go('register')" class="block w-full text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:text-indigo-800 dark:hover:text-indigo-200 transition uppercase tracking-wider">
-            Prima dată? Creează un cont
-          </button>
-          <button @click="go('forgot')" class="block w-full text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition">
-            Ai uitat parola?
-          </button>
-        </template>
-
-        <template v-else-if="mode === 'register'">
-          <button @click="go('login')" class="text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:text-indigo-800 dark:hover:text-indigo-200 transition uppercase tracking-wider">
-            Ai deja cont? Conectează-te
-          </button>
-        </template>
-
-        <template v-else-if="mode === 'verify'">
-          <button @click="resend" :disabled="loading || retrySeconds > 0" class="block w-full text-xs font-bold text-indigo-700 dark:text-indigo-300 hover:text-indigo-800 dark:hover:text-indigo-200 transition uppercase tracking-wider disabled:opacity-50">
-            {{ retrySeconds > 0 ? `Retrimite codul în ${retrySeconds}s` : 'Retrimite codul' }}
-          </button>
-          <button @click="go('login')" class="block w-full text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition">
-            Înapoi la conectare
-          </button>
-        </template>
-
-        <template v-else>
-          <button @click="go('login')" class="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition">
-            Înapoi la conectare
-          </button>
-        </template>
+      <div v-if="mode === 'login' || mode === 'register'">
+        <label for="login-password" class="label">Parolă</label>
+        <input id="login-password" v-model="password" :disabled="loading" required maxlength="128" type="password" :autocomplete="mode === 'register' ? 'new-password' : 'current-password'" :aria-describedby="mode === 'register' ? 'login-password-help' : undefined" class="field mt-1.5" />
+        <p v-if="mode === 'register'" id="login-password-help" class="hint mt-1.5">Minim 10 caractere. Trei cuvinte fără legătură sunt mai bune decât unul complicat.</p>
       </div>
+      <div v-if="mode === 'reset'">
+        <label for="login-new-password" class="label">Parolă nouă</label>
+        <input id="login-new-password" v-model="newPassword" :disabled="loading" required minlength="10" maxlength="100" type="password" autocomplete="new-password" aria-describedby="login-new-password-help" class="field mt-1.5" />
+        <p id="login-new-password-help" class="hint mt-1.5">Minim 10 caractere.</p>
+      </div>
+      <button type="submit" class="btn w-full" :disabled="loading">{{ submitLabel }}</button>
+    </form>
+
+    <div class="mt-3 flex flex-wrap gap-x-6">
+      <template v-if="mode === 'login'">
+        <button type="button" class="link" @click="go('register')">Prima dată? Creează un cont</button>
+        <button type="button" class="link" @click="go('forgot')">Ai uitat parola?</button>
+      </template>
+      <button v-else-if="mode === 'register'" type="button" class="link" @click="go('login')">Ai deja cont? Conectează-te</button>
+      <template v-else>
+        <button v-if="mode === 'verify'" type="button" class="link" :disabled="loading || retrySeconds > 0" @click="resend">{{ retrySeconds > 0 ? `Retrimite codul în ${retrySeconds}s` : 'Retrimite codul' }}</button>
+        <button type="button" class="link" @click="go('login')">Înapoi la conectare</button>
+      </template>
     </div>
-  </div>
+  </section>
 </template>

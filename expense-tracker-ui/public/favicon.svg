@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Expense Tracker">
-  <rect width="64" height="64" rx="14" fill="#6366f1"/>
-  <text x="32" y="45" font-family="system-ui, Segoe UI, Arial, sans-serif" font-size="40" font-weight="800" fill="#ffffff" text-anchor="middle">$</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#101418"/>
+  <rect x="5" y="12.2" width="22" height="7.6" fill="#ffd84a"/>
+  <path d="M8 9h16M8 23h9" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M8 16h16" stroke="#101418" stroke-width="2.4" stroke-linecap="round"/>
 </svg>

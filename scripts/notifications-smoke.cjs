@@ -4,6 +4,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
+const {signOut}=require('./ui-navigation.cjs');
 const literal='<img src=x onerror="window.__mailXss=true">';
 const username='N'.repeat(50),email='a'.repeat(64)+'@'+'d'.repeat(60)+'.example.invalid';
 (async()=>{
@@ -110,7 +111,7 @@ const username='N'.repeat(50),email='a'.repeat(64)+'@'+'d'.repeat(60)+'.example.
    await panel.getByRole('button',{name:'Previzualizează rezumatul',exact:true}).click();await entered;
    await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
    assert.equal(await page.evaluate(()=>location.hash),'');checks++;
-   await page.getByRole('button',{name:'Ieșire',exact:true}).click();
+   await signOut(page);
    await page.getByRole('button',{name:'Conectare',exact:true}).waitFor();
    releasePreview();await page.waitForTimeout(150);
    assert.equal(await page.getByText(/Rezumat privat:/).count(),0);

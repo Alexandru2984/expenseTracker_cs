@@ -46,6 +46,8 @@ const server = http.createServer(async (request, response) => {
    } else if (pathname === '/api/subscriptions/insights') data = { forecast: [], byCategory: [], upcoming: [], overdue: [], savingsOpportunities: [] };
    else if (pathname === '/api/subscriptions/duplicates') data = { checkedCount: 0, groups: [] };
    else if (pathname === '/api/budgets' || pathname === '/api/goals') data = [];
+   else if (pathname === '/api/transactions') data = { items: [], total: 0, totals: [] };
+   else if (pathname === '/api/reports/month') data = { month: url.searchParams.get('month'), currencies: [] };
    else if (pathname === '/api/account') data = { username: state.actor, email: state.actor + '@example.invalid', emailVerified: true };
    else if (pathname === '/api/subscriptions/rates/status') data = { rates: { RON: 1 }, source: 'fallback' };
    else if (pathname === '/api/subscriptions/export') { response.writeHead(200, { 'Content-Type': 'text/csv' }); response.end('synthetic'); return; }
@@ -99,7 +101,7 @@ const server = http.createServer(async (request, response) => {
    const tab = await ctx.newPage(), other = await ctx.newPage();
    await Promise.all([tab.goto(origin), other.goto(origin)]);
    await Promise.all([heading(tab, 'A'), heading(other, 'A')]);
-   await tab.getByRole('button', { name: '+ Nou', exact: true }).click();
+   await tab.getByRole('button', { name: 'Adaugă un abonament', exact: true }).click();
    await tab.getByLabel('Nume', { exact: true }).fill('Private draft A');
    const writer = await harness(ctx);
    assert.equal(await run(writer, 'window.client.authApi.logout()'), 'ok');
@@ -211,7 +213,7 @@ const server = http.createServer(async (request, response) => {
   state = fixture();
   {
    const ctx = await context(), tab = await ctx.newPage(); await tab.goto(origin); await heading(tab, 'A');
-   await tab.getByRole('button', { name: '+ Nou', exact: true }).click();
+   await tab.getByRole('button', { name: 'Adaugă un abonament', exact: true }).click();
    await tab.getByLabel('Nume', { exact: true }).fill('Old accepted draft');
    await tab.getByLabel('Cost', { exact: true }).fill('10');
    state.writeGate = deferred(); state.writeStarted = deferred();
@@ -219,7 +221,7 @@ const server = http.createServer(async (request, response) => {
    const writer = await harness(ctx);
    await run(writer, "window.client.authApi.login({username:'B',password:'synthetic-password'})");
    await heading(tab, 'B');
-   await tab.getByRole('button', { name: '+ Nou', exact: true }).click();
+   await tab.getByRole('button', { name: 'Adaugă un abonament', exact: true }).click();
    await tab.getByLabel('Nume', { exact: true }).fill('New private draft');
    state.writeGate.resolve(); await tab.waitForTimeout(250);
    assert.equal(await tab.getByLabel('Nume', { exact: true }).inputValue(), 'New private draft');
