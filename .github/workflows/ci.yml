@@ -82,6 +82,10 @@ jobs:
         working-directory: expense-tracker-ui
         run: npm ci --ignore-scripts
 
+      - name: Amounts, dates, quick entry and bank file parsing
+        working-directory: expense-tracker-ui
+        run: npm run test:unit
+
       - name: Build frontend
         working-directory: expense-tracker-ui
         run: npm run build
@@ -101,6 +105,10 @@ jobs:
       - name: Dashboard, light/dark, mobile, sessions and accessibility
         working-directory: expense-tracker-ui
         run: npm run test:dashboard
+
+      - name: Expenses, bank import, payments, calendar, reports, offline and public page
+        working-directory: expense-tracker-ui
+        run: npm run test:expenses
 
       - name: Cross-tab identity, cookie ordering and browser fallbacks
         working-directory: expense-tracker-ui
@@ -134,6 +142,22 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  images:
+    name: Build Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        context: [ExpenseTracker.Api, expense-tracker-ui]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      # Nothing is pushed: this only proves that a release can be built.
+      - run: docker build --build-arg VCS_REF=${{ github.sha }} ./${{ matrix.context }}
 
   docker:
     name: Build & Push Docker Images

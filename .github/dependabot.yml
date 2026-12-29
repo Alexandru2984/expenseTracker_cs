@@ -1,0 +1,40 @@
+version: 2
+# Routine updates wait a week after publication; security updates are not delayed.
+updates:
+  - package-ecosystem: nuget
+    directories: ["/ExpenseTracker.Api", "/ExpenseTracker.Tests"]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    groups:
+      nuget: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /expense-tracker-ui
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    groups:
+      npm: { update-types: [minor, patch] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+
+  # Base images are pinned by digest, so these updates carry their security fixes.
+  - package-ecosystem: docker
+    directories: ["/ExpenseTracker.Api", "/expense-tracker-ui"]
+    schedule: { interval: weekly }
+    groups:
+      images: { patterns: ["*"] }
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # A new PostgreSQL major version needs a planned data migration.
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
