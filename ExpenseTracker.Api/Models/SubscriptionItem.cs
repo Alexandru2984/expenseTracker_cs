@@ -20,6 +20,12 @@ public class SubscriptionItem
 
     public DateOnly NextBillingDate { get; set; }
 
+    /// <summary>Original day of the month once the due date has moved; 0 until then. See SubscriptionSchedule.</summary>
+    public int BillingDay { get; set; }
+
+    /// <summary>Records the payment and moves the due date automatically on the day it is due.</summary>
+    public bool AutoRecord { get; set; }
+
     public string Category { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;

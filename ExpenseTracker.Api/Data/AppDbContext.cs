@@ -26,6 +26,7 @@ public class AppDbContext : DbContext
     public DbSet<MfaRecoveryCode> MfaRecoveryCodes => Set<MfaRecoveryCode>();
     public DbSet<MfaLoginChallenge> MfaLoginChallenges => Set<MfaLoginChallenge>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
+    public DbSet<LedgerEntry> Ledger => Set<LedgerEntry>();
 
     public Task<User?> FindUserByUsernameAsync(string username)
     {
@@ -79,6 +80,15 @@ public class AppDbContext : DbContext
                 entry.Entity.Version = Guid.NewGuid();
             }
         }
+        foreach (var entry in ChangeTracker.Entries<LedgerEntry>())
+        {
+            if (entry.State == EntityState.Added) entry.Entity.CreatedAt = now;
+            if (entry.State is EntityState.Added or EntityState.Modified)
+            {
+                entry.Entity.UpdatedAt = now;
+                entry.Entity.Version = Guid.NewGuid();
+            }
+        }
         foreach (var entry in ChangeTracker.Entries<NotificationOutbox>())
             if (entry.State is EntityState.Added or EntityState.Modified) entry.Entity.Version = Guid.NewGuid();
         return SaveWithHistoryAsync(changes, cancellationToken);
@@ -119,6 +129,28 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<LedgerEntry>(entity =>
+        {
+            entity.ToTable("Ledger", table =>
+            {
+                table.HasCheckConstraint("CK_Ledger_Amount", "\"Amount\" > 0 AND \"Amount\" <= 1000000");
+                table.HasCheckConstraint("CK_Ledger_Currency", "\"Currency\" ~ '^[A-Z]{3}$'");
+            });
+            // The id comes from the client, so it is only unique within the account.
+            entity.HasKey(e => new { e.UserId, e.Id });
+            entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(10);
+            entity.Property(e => e.Title).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Amount).HasColumnType("numeric(18,2)");
+            entity.Property(e => e.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(e => e.Category).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.CategoryKey).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Note).HasMaxLength(500).IsRequired();
+            entity.Property(e => e.Version).IsConcurrencyToken();
+            entity.HasIndex(e => new { e.UserId, e.OccurredOn });
+            entity.HasIndex(e => e.SubscriptionId);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Subscription).WithMany().HasForeignKey(e => e.SubscriptionId).OnDelete(DeleteBehavior.SetNull);
+        });
         modelBuilder.Entity<SecurityEvent>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -210,7 +242,11 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<SubscriptionItem>(entity =>
         {
-            entity.ToTable(table => table.HasCheckConstraint("CK_Subscriptions_TrialBillingDate", "\"TrialEndsOn\" IS NULL OR \"NextBillingDate\" >= \"TrialEndsOn\""));
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_Subscriptions_TrialBillingDate", "\"TrialEndsOn\" IS NULL OR \"NextBillingDate\" >= \"TrialEndsOn\"");
+                table.HasCheckConstraint("CK_Subscriptions_BillingDay", "\"BillingDay\" BETWEEN 0 AND 31");
+            });
             entity.HasKey(e => e.Id);
 
             entity.Property(e => e.Name)
@@ -235,6 +271,9 @@ public class AppDbContext : DbContext
 
             entity.Property(e => e.NextBillingDate)
                   .HasColumnType("date");
+            entity.Property(e => e.BillingDay).HasDefaultValue(0);
+            entity.Property(e => e.AutoRecord).HasDefaultValue(false);
+            entity.HasIndex(e => e.NextBillingDate).HasFilter("\"AutoRecord\" AND \"IsActive\"");
             entity.Property(e => e.UpdatedAt).IsConcurrencyToken();
             entity.Property(e => e.Notes).IsRequired().HasMaxLength(2000).HasDefaultValue("");
             entity.Property(e => e.ProviderUrl).IsRequired().HasMaxLength(2048).HasDefaultValue("");

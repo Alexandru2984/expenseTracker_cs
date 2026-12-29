@@ -47,6 +47,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         return Ok(new {user.Username,mfaEnabled=user.MfaEnabled,exportRetryAfterSeconds=Retry(user,Now),archiveMaxBytes=ArchiveBuffer.MaximumBytes,
             subscriptions=await db.Subscriptions.CountAsync(s=>s.UserId==UserId,ct),
             priceChanges=await db.SubscriptionPriceChanges.CountAsync(p=>p.Subscription.UserId==UserId,ct),
+            transactions=await db.Ledger.CountAsync(e=>e.UserId==UserId,ct),
             budgets=await db.Budgets.CountAsync(b=>b.UserId==UserId,ct),
             goals=await db.SavingsGoals.CountAsync(g=>g.UserId==UserId,ct),
             contributions=await db.GoalContributions.CountAsync(c=>c.Goal.UserId==UserId,ct),
@@ -110,6 +111,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
     {
         await db.Subscriptions.Where(s=>s.UserId==UserId).LoadAsync(ct);
         await db.SubscriptionPriceChanges.Where(p=>p.Subscription.UserId==UserId).LoadAsync(ct);
+        await db.Ledger.Where(e=>e.UserId==UserId).LoadAsync(ct);
         await db.SavingsGoals.Where(g=>g.UserId==UserId).LoadAsync(ct);
         await db.GoalContributions.Where(c=>c.Goal.UserId==UserId).LoadAsync(ct);
         await db.Budgets.Where(b=>b.UserId==UserId).LoadAsync(ct);

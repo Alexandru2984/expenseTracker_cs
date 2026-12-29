@@ -35,6 +35,7 @@ public class AccountDataTests(TestApiFactory factory)
         db.SubscriptionPriceChanges.Add(new SubscriptionPriceChange{SubscriptionId=subscription.Id,ChangedAt=DateTime.UtcNow,PreviousCost=10,Cost=12,PreviousCurrency="EUR",Currency="EUR"});
         db.NotificationPreferences.Add(new NotificationPreference{UserId=user.Id});
         db.NotificationOutbox.Add(new NotificationOutbox{UserId=user.Id,LocalDate=DateOnly.FromDateTime(DateTime.UtcNow),RecipientHash="private-recipient-hash",State=NotificationState.Pending});
+        db.Ledger.Add(new LedgerEntry{Id=Guid.NewGuid(),UserId=user.Id,Title="private expense",Amount=9,Category="Private",CategoryKey="PRIVATE",SubscriptionId=subscription.Id,OccurredOn=DateOnly.FromDateTime(DateTime.UtcNow)});
         db.SecurityEvents.Add(new SecurityEvent{UserId=user.Id,Kind=SecurityEventKind.SignIn,Device="Firefox · Linux"});
         db.VerificationCodes.Add(new VerificationCode{UserId=user.Id,CodeHash="private-email-code-hash",ExpiresAt=DateTime.UtcNow.AddMinutes(15)});
         db.MfaRecoveryCodes.Add(new MfaRecoveryCode{UserId=user.Id,CodeHash=MfaSecrets.RecoveryHash(user.Id,recovery)});
@@ -58,7 +59,7 @@ public class AccountDataTests(TestApiFactory factory)
         var text=await response.Content.ReadAsStringAsync();using var json=JsonDocument.Parse(text);var root=json.RootElement;
         Assert.Equal("expense-tracker-account",root.GetProperty("format").GetString());Assert.Equal(1,root.GetProperty("schemaVersion").GetInt32());
         Assert.Equal(a.Username,root.GetProperty("profile").GetProperty("username").GetString());
-        foreach(var name in new[]{"subscriptions","priceHistory","budgets","goals","contributions","notificationPreferences","notificationHistory","securityEvents"})Assert.Single(root.GetProperty(name).EnumerateArray());
+        foreach(var name in new[]{"subscriptions","priceHistory","transactions","budgets","goals","contributions","notificationPreferences","notificationHistory","securityEvents"})Assert.Single(root.GetProperty(name).EnumerateArray());
         Assert.Equal(2,root.GetProperty("accessHistory").GetArrayLength());
         Assert.Equal("Monthly",root.GetProperty("subscriptions")[0].GetProperty("billingPeriod").GetString());
         Assert.Equal("private notes <script>not HTML</script>",root.GetProperty("subscriptions")[0].GetProperty("notes").GetString());
@@ -123,7 +124,7 @@ public class AccountDataTests(TestApiFactory factory)
         Assert.False(await db.SavingsGoals.AnyAsync(g=>g.UserId==a.Id));Assert.False(await db.Budgets.AnyAsync(b=>b.UserId==a.Id));
         Assert.False(await db.RefreshTokens.AnyAsync(t=>t.UserId==a.Id));Assert.False(await db.VerificationCodes.AnyAsync(c=>c.UserId==a.Id));
         Assert.False(await db.MfaRecoveryCodes.AnyAsync(c=>c.UserId==a.Id));Assert.False(await db.MfaLoginChallenges.AnyAsync(c=>c.UserId==a.Id));
-        Assert.False(await db.NotificationPreferences.AnyAsync(p=>p.UserId==a.Id));Assert.False(await db.NotificationOutbox.AnyAsync(n=>n.UserId==a.Id));Assert.False(await db.SecurityEvents.AnyAsync(e=>e.UserId==a.Id));
+        Assert.False(await db.NotificationPreferences.AnyAsync(p=>p.UserId==a.Id));Assert.False(await db.NotificationOutbox.AnyAsync(n=>n.UserId==a.Id));Assert.False(await db.SecurityEvents.AnyAsync(e=>e.UserId==a.Id));Assert.False(await db.Ledger.AnyAsync(e=>e.UserId==a.Id));
         Assert.Single(await db.AccountDeletionRecords.Where(r=>r.UserId==a.Id).ToListAsync());
         Assert.False(await db.SubscriptionPriceChanges.AnyAsync(p=>p.SubscriptionId!=Guid.Empty&&!db.Subscriptions.Any(s=>s.Id==p.SubscriptionId)));
         Assert.False(await db.GoalContributions.AnyAsync(c=>!db.SavingsGoals.Any(g=>g.Id==c.GoalId)));

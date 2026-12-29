@@ -88,6 +88,7 @@ try
     builder.Services.AddScoped<BrowserSessions>();
     builder.Services.AddScoped<SecurityLog>();
     builder.Services.AddScoped<AccountArchive>();
+    builder.Services.AddScoped<SubscriptionPayments>();
 
     // Background housekeeping (skipped under the in-memory test provider, which
     // doesn't support the bulk ExecuteDelete used by the cleanup).
@@ -95,6 +96,7 @@ try
     {
         builder.Services.AddHostedService<TokenCleanupService>();
         builder.Services.AddHostedService<NotificationWorker>();
+        builder.Services.AddHostedService<SubscriptionPaymentWorker>();
     }
 
     builder.Services.AddControllers()
