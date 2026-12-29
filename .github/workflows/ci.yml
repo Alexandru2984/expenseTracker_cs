@@ -138,10 +138,15 @@ jobs:
         timeout-minutes: 5
         run: npm run test:account-data
 
-      - name: Passkeys, private calendar link, calculator and 404 pages
+      - name: Passkeys, private calendar link, public tools and 404 page
         working-directory: expense-tracker-ui
         timeout-minutes: 5
         run: npm run test:access
+
+      - name: Demo without an account, without the API
+        working-directory: expense-tracker-ui
+        timeout-minutes: 5
+        run: npm run test:demo
 
       - name: Upload isolated browser diagnostics on failure
         if: failure()

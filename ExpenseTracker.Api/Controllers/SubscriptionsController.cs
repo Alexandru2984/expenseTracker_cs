@@ -482,12 +482,16 @@ public class SubscriptionsController : ControllerBase
             var term = search.ToLowerInvariant();
             query = query.Where(s => s.Name.ToLower().Contains(term) || s.Category.ToLower().Contains(term) || s.Notes.ToLower().Contains(term));
         }
+        // By default the database compares bytes, which puts "iCloud" and "Întreținere" after "Z".
+        var alphabetical = _db.Database.IsNpgsql();
         var ordered = sortBy?.ToLowerInvariant() switch
         {
             "cost" => sortDesc ? query.OrderByDescending(s => s.Cost) : query.OrderBy(s => s.Cost),
             "nextbillingdate" => sortDesc ? query.OrderByDescending(s => s.NextBillingDate) : query.OrderBy(s => s.NextBillingDate),
+            "category" when alphabetical => sortDesc ? query.OrderByDescending(s => EF.Functions.Collate(s.Category, AppDbContext.Alphabet)) : query.OrderBy(s => EF.Functions.Collate(s.Category, AppDbContext.Alphabet)),
             "category" => sortDesc ? query.OrderByDescending(s => s.Category) : query.OrderBy(s => s.Category),
             "currency" => sortDesc ? query.OrderByDescending(s => s.Currency) : query.OrderBy(s => s.Currency),
+            _ when alphabetical => sortDesc ? query.OrderByDescending(s => EF.Functions.Collate(s.Name, AppDbContext.Alphabet)) : query.OrderBy(s => EF.Functions.Collate(s.Name, AppDbContext.Alphabet)),
             _ => sortDesc ? query.OrderByDescending(s => s.Name) : query.OrderBy(s => s.Name)
         };
         return ordered.ThenBy(s => s.Id);

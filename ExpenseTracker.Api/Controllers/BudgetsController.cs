@@ -25,7 +25,7 @@ public sealed class BudgetsController(AppDbContext db, VerificationService verif
     {
         var userId = UserId;
         var budgets = await db.Budgets.AsNoTracking().Where(b => b.UserId == userId)
-            .OrderBy(b => b.Currency).ThenBy(b => b.Category).ToListAsync(ct);
+            .OrderBy(b => b.Currency).ThenBy(b => EF.Functions.Collate(b.Category, AppDbContext.Alphabet)).ToListAsync(ct);
         var items = await db.Subscriptions.AsNoTracking().Where(s => s.UserId == userId && s.IsActive)
             .OrderBy(s => s.Id).Take(5001).Select(s => new SubscriptionItem { Cost = s.Cost, Currency = s.Currency,
                 BillingPeriod = s.BillingPeriod, Category = s.Category, IsActive = s.IsActive, NextBillingDate = s.NextBillingDate, BillingDay = s.BillingDay }).ToListAsync(ct);

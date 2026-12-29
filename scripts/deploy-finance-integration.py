@@ -409,7 +409,7 @@ def main():
             response=command(['curl','--fail','--silent','--show-error','--max-time','5','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com/'+public_file])
             if response.stdout!=(release/'public'/public_file).read_bytes():
                 raise RuntimeError('Public crawl metadata did not become active: '+public_file)
-        for path,file,expected_status in (('/calculator-abonamente','calculator-abonamente/index.html','200'),('/no-such-page-'+stamp,'404.html','404')):
+        for path,file,expected_status in (('/calculator-abonamente','calculator-abonamente/index.html','200'),('/buget-50-30-20','buget-50-30-20/index.html','200'),('/demo','demo/index.html','200'),('/no-such-page-'+stamp,'404.html','404')):
             response=command(['curl','--silent','--show-error','--max-time','5','-w','%{http_code}','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com'+path])
             if response.stdout!=(release/'public'/file).read_bytes()+expected_status.encode():raise RuntimeError('Unexpected public page: '+path)
         status=command(['curl','--silent','--show-error','--max-time','5','-o','/dev/null','-w','%{http_code}','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com/api/integrations/finance/subscriptions'],text=True).stdout

@@ -6,6 +6,9 @@ namespace ExpenseTracker.Api.Data;
 
 public class AppDbContext : DbContext
 {
+    /// <summary>PostgreSQL collation for lists that people read: it ignores case and knows ă, â, î, ș and ț.</summary>
+    public const string Alphabet = "ro-x-icu";
+
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     public DbSet<SubscriptionItem> Subscriptions => Set<SubscriptionItem>();

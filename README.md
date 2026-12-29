@@ -36,8 +36,10 @@ with the same days of the previous one. A private link keeps a phone or desktop 
 security activity, optional email reminders, a full JSON archive and account deletion. See
 [Passkeys and the calendar link](docs/PASSKEYS-AND-CALENDAR-LINK.md).
 
-**Public pages.** The start page and a
-[subscription cost calculator](https://expenses.micutu.com/calculator-abonamente) that needs no account.
+**Public pages.** The start page, a [demo](https://expenses.micutu.com/demo) with invented data a
+[subscription cost calculator](https://expenses.micutu.com/calculator-abonamente) and a
+[50/30/20 budget calculator](https://expenses.micutu.com/buget-50-30-20). None of them needs an account; see
+[The demo](docs/DEMO.md).
 
 ## Run it locally
 

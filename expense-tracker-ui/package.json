@@ -16,7 +16,8 @@
     "test:notifications": "node ../scripts/notifications-smoke.cjs",
     "test:mfa": "node ../scripts/mfa-smoke.cjs",
     "test:account-data": "node ../scripts/account-data-smoke.cjs",
-    "test:access": "node ../scripts/access-smoke.cjs"
+    "test:access": "node ../scripts/access-smoke.cjs",
+    "test:demo": "node ../scripts/demo-smoke.cjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.2",

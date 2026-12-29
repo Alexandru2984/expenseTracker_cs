@@ -5,11 +5,20 @@ import { suggestCategory } from '../src/lib/categories.js'
 import { batches, decode, guessColumns, parseCsv, parseDate, toEntries } from '../src/lib/csv.js'
 import { addDays, addMonths, daysInMonth, plural } from '../src/lib/format.js'
 import { parseQuick } from '../src/lib/quickAdd.js'
+import { splitIncome } from '../src/lib/split.js'
 
 test('amounts in Romanian and English notation', () => {
   for (const [text, value] of [['12', 12], ['12,5', 12.5], ['12.50', 12.5], ['1.234,50', 1234.5], ['1,234.50', 1234.5], ['1.200', 1200], ['1.234.567', 1234567],
     ['-40', -40], ['−40,10', -40.1], ['(12,00)', -12], ['1 200 lei', 1200], ['€9.99', 9.99], ['12,00-', -12], ['0,5', 0.5], ['1200.5', 1200.5]]) assert.equal(parseAmount(text), value, text)
   for (const text of ['', 'abc', '1,2,3', '12..5', '1.23.4', null, '12a5', '-']) assert.ok(Number.isNaN(parseAmount(text)), String(text))
+})
+
+test('an income is split without losing a ban', () => {
+  assert.deepEqual(splitIncome(5000, [50, 30, 20]), [2500, 1500, 1000]); assert.deepEqual(splitIncome(0, [50, 30, 20]), [0, 0, 0])
+  for (const income of [0.01, 33.33, 4871.37, 9999999.99]) for (const shares of [[50, 30, 20], [60, 30, 10], [70, 20, 10]]) {
+    const parts = splitIncome(income, shares)
+    assert.equal(parts.reduce((sum, part) => sum + Math.round(part * 100), 0), Math.round(income * 100)); assert.ok(parts.every(part => part >= 0))
+  }
 })
 
 test('quick entry reads amount, currency, day and kind', () => {
