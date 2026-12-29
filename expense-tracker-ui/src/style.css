@@ -41,6 +41,9 @@
   ::selection { background: var(--mark); }
 }
 
+/* The page written at build time stays hidden for a signed-in visitor until the app takes over. */
+.returning [data-prerendered] { visibility: hidden; }
+
 @layer components {
   .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
   /* The highlighter: reserved for the one figure a page is about. */

@@ -19,7 +19,7 @@ function toggleTheme() { isDark.value = !isDark.value; store('theme', isDark.val
 provide('theme', { isDark, toggleTheme })
 
 // The workspace holds everything private. A new key for every session throws all of it away at once.
-const username = ref(''), session = ref(0), ready = ref(false)
+const username = ref(''), session = ref(0), ready = ref(false), offline = ref(false)
 const returning = ref(stored('returning') === '1')
 watch(username, value => document.querySelector('meta[name="robots"]')?.setAttribute('content', value ? 'noindex,nofollow' : 'index,follow'), { immediate: true })
 
@@ -37,9 +37,15 @@ function signOut() {
 }
 async function discover() {
   const expected = session.value
+  offline.value = false
   try { const { data } = await authApi.me(); if (expected === session.value) signIn(data) }
-  catch { if (expected === session.value) { username.value = ''; ready.value = true } }
+  catch (e) {
+    if (expected !== session.value) return
+    // No answer at all says nothing about the session, so the sign-in page would be misleading.
+    username.value = ''; offline.value = returning.value && !e.response; ready.value = true
+  }
 }
+const onOnline = () => { if (offline.value) discover() }
 function onBoundary() { signOut(); ready.value = false; discover() }
 function onDeleted() {
   signOut()
@@ -47,10 +53,12 @@ function onDeleted() {
   toast('Contul și datele din baza activă au fost șterse.', 'success')
 }
 onMounted(() => {
+  window.addEventListener('online', onOnline)
   window.addEventListener('auth:logout', signOut); window.addEventListener('account:deleted', onDeleted); window.addEventListener('auth:boundary', onBoundary)
   discover()
 })
 onUnmounted(() => {
+  window.removeEventListener('online', onOnline)
   window.removeEventListener('auth:logout', signOut); window.removeEventListener('account:deleted', onDeleted); window.removeEventListener('auth:boundary', onBoundary)
 })
 </script>
@@ -58,6 +66,11 @@ onUnmounted(() => {
 <template>
   <WorkspaceView v-if="username" :key="session" :username="username" @signed-out="signOut" />
   <div v-else-if="!ready && returning" class="min-h-screen flex items-center justify-center" role="status">Se încarcă…</div>
+  <main v-else-if="offline" class="min-h-screen flex items-center justify-center p-6"><div class="max-w-sm">
+    <h1>Nu ne putem conecta</h1>
+    <p class="mt-3">Verifică internetul. Datele tale sunt în cont și apar imediat ce revine conexiunea.</p>
+    <button type="button" class="btn mt-6" @click="discover">Reîncearcă</button>
+  </div></main>
   <LandingView v-else @login="signIn" />
   <ToastStack />
 </template>

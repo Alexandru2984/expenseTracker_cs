@@ -11,7 +11,7 @@ fs.mkdirSync(screenshots, { recursive: true });
 const day = (offset = 0) => { const value = new Date(); value.setUTCDate(value.getUTCDate() + offset); return value.toISOString().slice(0, 10); };
 const literal = '<img src=x onerror="window.__entryXss=true">', context64 = 'A'.repeat(64);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const types = { '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.html': 'text/html' };
+const types = { '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.html': 'text/html; charset=utf-8', '.webmanifest': 'application/manifest+json' };
 
 function api(state) {
  const version = () => `11111111-1111-1111-1111-${String(++state.revision).padStart(12, '0')}`;
@@ -90,6 +90,33 @@ function api(state) {
  const browser = await chromium.launch({ headless: true }); let checks = 0;
  const same = (actual, expected, message) => { assert.deepEqual(actual, expected, message); checks++; };
  try {
+  // Without JavaScript: the text, the questions and every file the page refers to.
+  const base = `http://127.0.0.1:${server.address().port}`, plain = await browser.newContext({ javaScriptEnabled: false }), reader = await plain.newPage();
+  await reader.route('https://analytics.micutu.com/**', route => route.abort());
+  await reader.goto(base);
+  await reader.getByRole('heading', { level: 1, name: /^Afli unde/ }).waitFor();
+  await reader.getByRole('heading', { name: 'Cât te costă abonamentele într-un an?' }).waitFor();
+  const facts = JSON.parse(await reader.locator('script[type="application/ld+json"]').textContent())['@graph'];
+  const faq = facts.find(item => item['@type'] === 'FAQPage').mainEntity.map(q => q.name);
+  same(await reader.locator('#intrebari summary').evaluateAll(list => list.map(e => e.firstChild.textContent)), faq);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
+  const linked = await reader.locator('head link[href^="/"], head script[src^="/"], meta[property="og:image"]').evaluateAll(list => list.map(e => new URL(e.href || e.src || e.content).pathname));
+  for (const file of [...linked, ...manifest.icons.map(icon => icon.src), '/robots.txt', '/sitemap.xml']) assert.ok(fs.statSync(path.join(root, file)).size > 0, file);
+  checks++; await plain.close();
+
+  // Offline: the page opens from the cache, says what is wrong and never stores anything from the API.
+  const travelling = await browser.newContext(), traveller = await travelling.newPage(), online = { signedIn: true, revision: 0, entries: [], keys: [], queries: [], reports: [], subscriptions: [], payments: [], skips: [] };
+  await travelling.route('https://analytics.micutu.com/**', route => route.abort()); await travelling.route('**/api/**', api(online));
+  await traveller.goto(base); await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor();
+  await traveller.evaluate(() => navigator.serviceWorker.ready); await traveller.reload(); await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor(); await traveller.waitForLoadState('networkidle');
+  await travelling.unroute('**/api/**'); await travelling.route('**/api/**', route => route.abort('internetdisconnected')); await travelling.setOffline(true); await traveller.reload();
+  await traveller.getByRole('heading', { name: 'Nu ne putem conecta', exact: true }).waitFor(); checks++;
+  const stored = await traveller.evaluate(async () => (await Promise.all((await caches.keys()).map(async key => (await (await caches.open(key)).keys()).map(r => new URL(r.url).pathname)))).flat());
+  assert.ok(stored.includes('/') && stored.every(name => name === '/' || name.startsWith('/assets/')), stored.join()); checks++;
+  await travelling.unroute('**/api/**'); await travelling.route('**/api/**', api(online)); await travelling.setOffline(false);
+  await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor(); checks++;
+  await travelling.close();
+
   const widths = (process.env.EXPENSE_UI_WIDTHS ?? '1440,390,320').split(',').map(Number), themes = (process.env.EXPENSE_UI_THEMES ?? 'light,dark').split(',');
   for (const width of widths) for (const theme of themes) {
    const origin = `http://127.0.0.1:${server.address().port}`, where = `${width}/${theme}`;
