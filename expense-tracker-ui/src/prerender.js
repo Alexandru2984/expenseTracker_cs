@@ -1,6 +1,7 @@
 import { createSSRApp, h, ref } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import CalculatorView from './views/CalculatorView.vue'
+import DemoIntro from './views/DemoIntro.vue'
 import LandingView from './views/LandingView.vue'
 import NotFoundView from './views/NotFoundView.vue'
 import { calculatorQuestions, questions } from './lib/questions.js'
@@ -24,5 +25,6 @@ export const pages = async () => ({
     { '@type': 'WebPage', '@id': calculator, url: calculator, name: 'Calculator de abonamente', inLanguage: 'ro', isPartOf: { '@id': `${address}#app` } },
     { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Expense Tracker', item: address }, { '@type': 'ListItem', position: 2, name: 'Calculator de abonamente', item: calculator }] },
     application, faq(calculator, calculatorQuestions)] },
+  '/demo/index.html': { html: await render(DemoIntro) },
   '/404.html': { html: await render(NotFoundView) }
 })

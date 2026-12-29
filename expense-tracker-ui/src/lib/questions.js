@@ -1,6 +1,7 @@
 /** Shown on the public page and in its structured data, so the two never disagree. */
 export const questions = [
   { question: 'Costă ceva?', answer: 'Nu. Aplicația este gratuită și nu îți cere datele cardului.' },
+  { question: 'Pot să o încerc fără cont?', answer: 'Da. Demo-ul deschide aplicația cu un an de cheltuieli inventate. Poți adăuga, modifica și șterge orice, iar la închiderea paginii totul dispare.' },
   { question: 'Trebuie să îmi conectez banca?', answer: 'Nu. Notezi cheltuielile de mână sau imporți extrasul de cont în format CSV, pe care îl descarci din aplicația băncii. Nu îți cerem niciodată parola de la bancă.' },
   { question: 'Plătește aplicația abonamentele în locul meu?', answer: 'Nu. Îți arată ce urmează și ține evidența, dar nu mută bani și nu anulează nimic la furnizori.' },
   { question: 'Ce se întâmplă cu datele mele?', answer: 'Rămân în contul tău. Le poți descărca oricând într-o arhivă sau poți șterge contul din Setări. Statistica de vizite nu primește sumele și numele pe care le introduci.' },

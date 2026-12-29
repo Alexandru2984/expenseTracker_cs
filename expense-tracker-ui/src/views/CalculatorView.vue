@@ -37,6 +37,6 @@ const checks = [
         <QuestionList :questions="calculatorQuestions" />
       </div></section>
     </main>
-    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/" class="link">Vezi aplicația</a></footer>
+    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/" class="link">Vezi aplicația</a><a href="/demo" class="link">Demo</a></footer>
   </div>
 </template>

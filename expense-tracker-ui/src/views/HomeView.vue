@@ -11,7 +11,7 @@ import Columns from '../charts/Columns.vue'
 import EntryRows from '../components/EntryRows.vue'
 import QuickAdd from '../components/QuickAdd.vue'
 
-const { username, summary, insights, revision, openEntry, openSubscription, openPayment, changed } = inject('workspace')
+const { demo, username, summary, insights, revision, openEntry, openSubscription, openPayment, changed } = inject('workspace')
 const alive = useAlive(), month = thisMonth()
 const report = useResource(signal => reportsApi.month(month, signal), 'Rezumatul lunii nu a putut fi încărcat.')
 const recent = useResource(signal => transactionsApi.list({ take: 30 }, signal), 'Tranzacțiile nu au putut fi încărcate.')
@@ -61,7 +61,8 @@ const loaded = computed(() => summary.value && recent.data.value?.items && Array
 const showSteps = computed(() => loaded.value && steps.value.some(s => !s.done) && entries.value.length < 5)
 
 const readPicked = () => { try { const list = JSON.parse(localStorage.getItem('calculator') ?? '[]'); return Array.isArray(list) ? list.filter(s => typeof s?.name === 'string' && s.amount > 0).slice(0, 12) : [] } catch { return [] } }
-const picked = ref(readPicked()), adding = ref(false)
+// The list made in the calculator waits for a real account.
+const picked = ref(demo ? [] : readPicked()), adding = ref(false)
 function forgetPicked() { picked.value = []; try { localStorage.removeItem('calculator') } catch { /* Nothing to forget. */ } }
 async function addPicked() {
   if (adding.value) return

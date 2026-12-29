@@ -143,6 +143,11 @@ jobs:
         timeout-minutes: 5
         run: npm run test:access
 
+      - name: Demo without an account, without the API
+        working-directory: expense-tracker-ui
+        timeout-minutes: 5
+        run: npm run test:demo
+
       - name: Upload isolated browser diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

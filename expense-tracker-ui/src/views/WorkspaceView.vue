@@ -24,7 +24,7 @@ const loadSettings = () => import('../components/AccountSettings.vue')
 const AccountSettings = defineAsyncComponent(loadSettings)
 const screens = { acasa: HomeView, cheltuieli: ExpensesView, abonamente: SubscriptionsView, calendar: CalendarView, planificare: PlanView, rapoarte: ReportsView }
 
-const props = defineProps({ username: { type: String, required: true } })
+const props = defineProps({ username: { type: String, required: true }, demo: Boolean }) // The demo has no account, so no settings and no session.
 const emit = defineEmits(['signed-out'])
 const { isDark, toggleTheme } = inject('theme')
 const alive = useAlive()
@@ -87,7 +87,7 @@ async function saveSubscription(payload) {
 }
 
 const showSettings = ref(false), showMore = ref(false), showPalette = ref(false), leaving = ref(false)
-watch(settingsRequested, value => { if (value) showSettings.value = true }, { immediate: true })
+watch(settingsRequested, value => { if (value && !props.demo) showSettings.value = true }, { immediate: true })
 function closeSettings() { showSettings.value = false; if (settingsRequested.value) clearHash(); loadAccount() }
 async function logout() {
   if (leaving.value) return
@@ -104,9 +104,9 @@ const actions = computed(() => [
   { label: 'Adaugă un venit', run: () => openEntry(null, { kind: 'Income' }) },
   { label: 'Adaugă un abonament', run: () => { go('abonamente'); openSubscription() } },
   ...views.map(v => ({ label: `Mergi la ${v.label}`, run: () => go(v.id) })),
-  { label: 'Setări cont', run: () => { showSettings.value = true } },
   { label: isDark.value ? 'Treci pe tema luminoasă' : 'Treci pe tema întunecată', run: toggleTheme },
-  { label: 'Ieșire din cont', run: logout }
+  ...props.demo ? [{ label: 'Creează un cont', run: () => { location.href = '/#cont-nou' } }]
+    : [{ label: 'Setări cont', run: () => { showSettings.value = true } }, { label: 'Ieșire din cont', run: logout }]
 ])
 function onKey(event) {
   if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); showPalette.value = !showPalette.value; return }
@@ -116,14 +116,14 @@ function onKey(event) {
 onMounted(() => {
   window.addEventListener('keydown', onKey); loadOverview(); loadAccount()
   // Fetched ahead of time, so an open tab still has it after a new version is released.
-  setTimeout(() => loadSettings().catch(() => { /* Tried again when it is opened. */ }), 2000)
+  if (!props.demo) setTimeout(() => loadSettings().catch(() => { /* Tried again when it is opened. */ }), 2000)
   // Home-screen shortcuts open the app with ?add=…; the address is cleaned so a reload does not repeat it.
   const add = new URLSearchParams(location.search).get('add')
   if (add) { history.replaceState(null, '', location.pathname + location.hash); if (add === 'cheltuiala') openEntry(); if (add === 'abonament') openSubscription() }
 })
 onUnmounted(() => { newest++; window.removeEventListener('keydown', onKey); confirming.value?.resolve(false) })
 
-provide('workspace', { alive, username: props.username, account, summary, insights, overviewError, revision, reviewing, loadOverview, changed, confirm, openEntry, openPayment, openSubscription, reviewSubscription, openSettings: () => { showSettings.value = true } })
+provide('workspace', { alive, demo: props.demo, username: props.username, account, summary, insights, overviewError, revision, reviewing, loadOverview, changed, confirm, openEntry, openPayment, openSubscription, reviewSubscription, openSettings: () => { showSettings.value = true } })
 const tabs = views.filter(v => ['acasa', 'cheltuieli', 'abonamente'].includes(v.id)), rest = views.filter(v => !tabs.includes(v))
 </script>
 
@@ -138,20 +138,23 @@ const tabs = views.filter(v => ['acasa', 'cheltuieli', 'abonamente'].includes(v.
         <component :is="item.icon" :size="18" aria-hidden="true" /> {{ item.label }}
       </a>
       <div class="mt-auto space-y-1 border-t border-line pt-4">
-        <p class="hint truncate px-3 pb-1">Conectat ca {{ username }}</p>
+        <p class="hint truncate px-3 pb-1">{{ demo ? 'Demo, fără cont' : `Conectat ca ${username}` }}</p>
         <button type="button" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink" @click="showPalette = true"><Command :size="18" aria-hidden="true" /> <span class="whitespace-nowrap">Caută o acțiune</span> <kbd class="ml-auto text-xs font-sans whitespace-nowrap">Ctrl K</kbd></button>
         <button type="button" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink" @click="toggleTheme"><component :is="isDark ? Sun : Moon" :size="18" aria-hidden="true" /> {{ isDark ? 'Tema luminoasă' : 'Tema întunecată' }}</button>
-        <button type="button" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink" @click="showSettings = true"><Settings :size="18" class="shrink-0" aria-hidden="true" /> Setări cont</button>
-        <button type="button" :disabled="leaving" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50" @click="logout"><LogOut :size="18" aria-hidden="true" /> {{ leaving ? 'Se închide…' : 'Ieșire' }}</button>
+        <a v-if="demo" href="/" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink"><LogOut :size="18" aria-hidden="true" /> Închide demo-ul</a>
+        <button v-if="!demo" type="button" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink" @click="showSettings = true"><Settings :size="18" class="shrink-0" aria-hidden="true" /> Setări cont</button>
+        <button v-if="!demo" type="button" :disabled="leaving" class="flex w-full items-center gap-3 min-h-11 px-3 rounded-lg text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50" @click="logout"><LogOut :size="18" aria-hidden="true" /> {{ leaving ? 'Se închide…' : 'Ieșire' }}</button>
       </div>
     </nav>
 
     <div class="min-w-0">
       <header class="lg:hidden sticky top-0 z-30 bg-bg border-b border-line flex items-center justify-between gap-3 pl-4 pr-2 h-14">
         <p class="flex items-center gap-2 font-bold"><BrandMark /> Expense Tracker</p>
-        <button type="button" class="btn-icon" aria-label="Setări cont" @click="showSettings = true"><Settings :size="21" aria-hidden="true" /></button>
+        <a v-if="demo" href="/" class="btn-icon" aria-label="Închide demo-ul"><LogOut :size="21" aria-hidden="true" /></a>
+        <button v-else type="button" class="btn-icon" aria-label="Setări cont" @click="showSettings = true"><Settings :size="21" aria-hidden="true" /></button>
       </header>
       <main id="continut" ref="main" tabindex="-1" class="max-w-page mx-auto px-4 sm:px-8 lg:px-12 pt-7 lg:pt-12 pb-32 lg:pb-16 outline-none">
+        <p v-if="demo" class="notice mb-8 !py-2.5 flex flex-wrap items-center justify-between gap-x-6"><span><strong>Datele sunt inventate.</strong> Totul dispare când închizi pagina.</span> <a href="/#cont-nou" class="link">Creează cont gratuit</a></p>
         <div v-if="overviewError" role="alert" class="notice-bad mb-6 flex flex-wrap items-center justify-between gap-3">{{ overviewError }} <button type="button" class="underline underline-offset-4 min-h-11" @click="changed">Reîncearcă</button></div>
         <div v-if="account?.email && !account.emailVerified" class="notice-warn mb-6 flex flex-wrap items-center justify-between gap-x-4">Adresa ta de email nu este verificată. <button type="button" class="underline underline-offset-4 min-h-11" @click="showSettings = true">Verifică acum</button></div>
         <component :is="screens[view.id]" />
@@ -171,7 +174,8 @@ const tabs = views.filter(v => ['acasa', 'cheltuieli', 'abonamente'].includes(v.
         <li v-for="item in rest" :key="item.id"><a :href="item.hash" class="flex items-center gap-3 min-h-14 font-semibold" @click="showMore = false"><component :is="item.icon" :size="20" aria-hidden="true" /> {{ item.label }}</a></li>
         <li><button type="button" class="flex w-full items-center gap-3 min-h-14 font-semibold" @click="toggleTheme"><component :is="isDark ? Sun : Moon" :size="20" aria-hidden="true" /> {{ isDark ? 'Tema luminoasă' : 'Tema întunecată' }}</button></li>
         <li><button type="button" class="flex w-full items-center gap-3 min-h-14 font-semibold" @click="showMore = false; showPalette = true"><Command :size="20" aria-hidden="true" /> Caută o acțiune</button></li>
-        <li><button type="button" :disabled="leaving" class="flex w-full items-center gap-3 min-h-14 font-semibold disabled:opacity-50" @click="logout"><LogOut :size="20" aria-hidden="true" /> {{ leaving ? 'Se închide…' : 'Ieșire' }}</button></li>
+        <li v-if="demo"><a href="/" class="flex items-center gap-3 min-h-14 font-semibold"><LogOut :size="20" aria-hidden="true" /> Închide demo-ul</a></li>
+        <li v-else><button type="button" :disabled="leaving" class="flex w-full items-center gap-3 min-h-14 font-semibold disabled:opacity-50" @click="logout"><LogOut :size="20" aria-hidden="true" /> {{ leaving ? 'Se închide…' : 'Ieșire' }}</button></li>
       </ul>
     </BaseDialog>
     <CommandPalette v-if="showPalette" :actions="actions" @close="showPalette = false" />

@@ -39,6 +39,7 @@ const features = [
         <div>
           <h1 class="!text-[clamp(2.35rem,6.4vw,4.25rem)] !leading-[1.03]">Afli unde s-au dus banii și ce mai urmează de plătit</h1>
           <p class="mt-5 text-lg max-w-[34rem]">Cheltuieli, abonamente, bugete și economii, în lei sau în altă valută. Gratuit, în română, direct în browser.</p>
+          <p class="mt-6"><a href="/demo" class="btn-line">Încearcă demo-ul, fără cont</a></p>
           <!-- A few lines of a statement, marked the way the app marks them. -->
           <div class="hidden sm:block mt-10 max-w-[34rem]" aria-hidden="true">
             <p class="hint mb-2">Exemplu de lună</p>
@@ -65,6 +66,6 @@ const features = [
         <QuestionList :questions="questions" />
       </div></section>
     </main>
-    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/calculator-abonamente" class="link">Calculator de abonamente</a><button type="button" class="link" @click="start">Creează un cont</button></footer>
+    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/demo" class="link">Demo</a><a href="/calculator-abonamente" class="link">Calculator de abonamente</a><button type="button" class="link" @click="start">Creează un cont</button></footer>
   </div>
 </template>

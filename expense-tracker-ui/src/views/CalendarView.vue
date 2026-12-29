@@ -10,7 +10,7 @@ import { toast } from '../lib/toast.js'
 import CalendarFeedDialog from '../components/CalendarFeedDialog.vue'
 import MonthStepper from '../components/MonthStepper.vue'
 
-const { revision, openEntry } = inject('workspace')
+const { demo, revision, openEntry } = inject('workspace')
 const alive = useAlive()
 const month = ref(thisMonth()), selected = ref(today())
 const calendar = useResource(signal => reportsApi.calendar(month.value, signal), 'Calendarul nu a putut fi încărcat.')
@@ -50,7 +50,7 @@ async function exportCalendar() {
 <template>
   <div class="flex flex-wrap items-center justify-between gap-4">
     <h1>Calendar</h1>
-    <div class="flex flex-wrap gap-2">
+    <div v-if="!demo" class="flex flex-wrap gap-2">
       <button type="button" class="btn-line" @click="feed = true"><Smartphone :size="17" aria-hidden="true" /> Pune-l pe telefon</button>
       <button type="button" class="btn-line" :disabled="exporting" @click="exportCalendar"><Download :size="17" aria-hidden="true" /> {{ exporting ? 'Se exportă…' : 'Exportă .ics' }}</button>
     </div>

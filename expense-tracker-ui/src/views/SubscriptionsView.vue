@@ -12,7 +12,7 @@ import DuplicatePanel from '../components/DuplicatePanel.vue'
 import PriceHistoryDialog from '../components/PriceHistoryDialog.vue'
 import SubscriptionList from '../components/SubscriptionList.vue'
 
-const { summary, insights, revision, reviewing, changed, confirm, openSubscription, openPayment, reviewSubscription } = inject('workspace')
+const { demo, summary, insights, revision, reviewing, changed, confirm, openSubscription, openPayment, reviewSubscription } = inject('workspace')
 const alive = useAlive()
 const items = ref([]), total = ref(0), loading = ref(true), error = ref('')
 const filters = ref({ search: '', sortBy: 'name', sortDesc: false, status: 'all', skip: 0, take: 10 })
@@ -141,7 +141,7 @@ async function importCsv(event) {
     </div>
   </section>
 
-  <section class="mt-12 border-t border-line pt-6" aria-labelledby="csv-title">
+  <section v-if="!demo" class="mt-12 border-t border-line pt-6" aria-labelledby="csv-title">
     <h2 id="csv-title">Import și export</h2>
     <div class="flex flex-wrap items-center gap-3 mt-4">
       <button type="button" class="btn-line" :disabled="importing" @click="file?.click()"><Upload :size="17" aria-hidden="true" /> {{ importing ? 'Se importă…' : 'Importă CSV' }}</button><input ref="file" type="file" accept=".csv,text/csv" class="hidden" @change="importCsv" />
