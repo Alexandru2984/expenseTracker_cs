@@ -101,7 +101,8 @@ Completează toate valorile din `.env`:
 | `ConnectionStrings__DefaultConnection` | String de conexiune PostgreSQL (host=db) |
 | `Jwt__Secret` | Cheie secretă JWT (min 32 caractere, `openssl rand -hex 32`) |
 | `Cors__AllowedOrigins` | Lasă gol (frontend e same-origin prin Nginx) |
-| `AllowedHosts` | Domeniul real (ex. `expenses.micutu.com`) |
+| `AllowedHosts` | Domeniul real și `localhost`, separate prin `;` (ex. `expenses.micutu.com;localhost`) |
+| `Passkeys__Origin` | Opțional: adresa publică exactă (ex. `https://expenses.micutu.com`). Fără ea, cheile de acces sunt oprite |
 | `Auth__AllowRegistration` | `true` cât îți creezi conturile, apoi `false` |
 | `Smtp__Host` / `Smtp__Port` / `Smtp__User` / `Smtp__Password` / `Smtp__From` | SMTP mailcow pentru emailuri de verificare/reset |
 | `ASPNETCORE_ENVIRONMENT` | `Production` |
@@ -174,7 +175,19 @@ server {
     location / {
         root /calea/catre/expenseTracker_cs/frontend_dist;
         index index.html;
-        try_files $uri $uri/ /index.html;
+        try_files $uri $uri/index.html =404;
+        error_page 404 /404.html;
+    }
+
+    # Adresa calendarului privat conține cheia: nu trebuie să ajungă în loguri.
+    location = /api/calendar.ics {
+        access_log off;
+        error_log /dev/null emerg;
+        proxy_pass $api;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header CF-Connecting-IP "";
     }
 
     # API Proxy
