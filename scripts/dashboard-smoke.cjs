@@ -181,6 +181,8 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    assert.ok(await priceDialog.getByRole('button', { name: 'Mai vechi', exact: true }).isDisabled()); checks++;
    await priceDialog.getByRole('button', { name: 'Mai noi', exact: true }).click();
    await priceDialog.getByText('1–20 din 25', { exact: true }).waitFor();
+   // The new rows appear just before loading ends; until then the reload button is dimmed.
+   await priceDialog.locator('button[aria-label="Reîncarcă istoricul"]:enabled').waitFor();
    assert.ok(await priceDialog.getByRole('button', { name: 'Mai noi', exact: true }).isDisabled()); checks++;
    await noOverflow(); checks++;
    const historyAudit = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
