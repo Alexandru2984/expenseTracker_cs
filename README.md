@@ -1,233 +1,140 @@
 # Expense Tracker
 
-Aplicație full-stack pentru urmărirea abonamentelor și cheltuielilor recurente.
-Backend ASP.NET Core 10 + EF Core 10 + PostgreSQL. Frontend Vue 3 + Vite + Tailwind CSS.
-Deployabil cu `docker compose` pe orice VPS Linux cu Docker, folosind Nginx ca reverse proxy.
+Expenses, subscriptions, budgets and savings goals in one place. The interface is in Romanian. Live at
+[expenses.micutu.com](https://expenses.micutu.com).
 
----
+![A month of expenses with the amount that can be spent per day](expense-tracker-ui/public/og.png)
 
-## Cuprins
+ASP.NET Core 10, Entity Framework Core 10 and PostgreSQL 16 behind Nginx, with a Vue 3, Vite and Tailwind CSS
+frontend that installs as a PWA.
 
-1. [Ce face aplicația](#ce-face-aplicația)
-2. [Quickstart local](#quickstart-local)
-3. [Deployment producție](#deployment-producție)
-4. [Variabile de mediu](#variabile-de-mediu)
-5. [API Endpoints](#api-endpoints)
-6. [Backup & Restore](#backup--restore)
+- [What it does](#what-it-does)
+- [Run it locally](#run-it-locally)
+- [Tests](#tests)
+- [Deploy](#deploy)
+- [Configuration](#configuration)
+- [API](#api)
+- [Backup and restore](#backup-and-restore)
 
----
+## What it does
 
-## Ce face aplicația
+**Expenses and income.** Type `cafea 12,50` or `taxi 30 lei ieri` and the amount, day and category are filled in.
+Import a bank statement as CSV: the columns are recognised, the file is read in the browser and importing it twice
+adds nothing. See [Expenses and payments](docs/EXPENSES-AND-PAYMENTS.md).
 
-Expense Tracker îți permite să urmărești abonamentele lunare sau anuale (Netflix, hosting, SaaS etc.).
-Funcționalități principale:
-- Autentificare securizată pe cookie-uri httpOnly + refresh token (rotație) și protecție CSRF
-- Verificare cont prin email (cod) și resetare parolă prin email (SMTP / mailcow)
-- Gestionare cont: schimbare parolă/email, „logout everywhere", toggle înregistrări
-- Adaugă, editează, șterge, caută, sortează și filtrează (activ/inactiv) abonamente
-- Totaluri lunare și anuale **per valută** (RON, EUR, USD…), curs valutar live + estimare totală
-- Grafice (categorii + cheltuieli pe valută), badge-uri „scadent curând", export **și** import CSV
-- Temă luminoasă/întunecată, responsive mobile-first, instalabilă ca PWA (offline app shell)
-- Prognoză pe 6 luni, calendar al plăților, export .ics și simulator de economii
-- Suspendare/reactivare, duplicare prin formular și gestionarea sesiunilor active
-- Bugete lunare persistente pe valută/categorie, prag depășit și editare cu versiuni
-- Schimbare email cu confirmare înainte de înlocuirea adresei și cooldown pe cont
-- Backoff persistent la login și username unic indiferent de majuscule
-- Istoric al prețurilor, variații lunare, paginare și protecție la formulare vechi
-- Detectarea posibilelor duplicate pe întregul cont, cu revizuire manuală
-- Note personale, link validat către furnizor și evidența perioadelor de probă
-- CSV portabil cu ID sursă per cont, protecție reversibilă pentru formule și export pe pagină
-- Grafice pe întregul cont și sursa cursului valutar afișată explicit
+**Subscriptions.** Monthly and yearly costs with live exchange rates, trial periods, price history, notes, possible
+duplicates, CSV and `.ics` export. Marking one as paid records the expense and moves the due date; it can also be
+recorded automatically.
 
----
+**Planning.** Budgets per currency or category count what was spent and what is still due, and show what is left per
+day. A six-month forecast, a savings simulator and savings goals complete the picture.
 
-## Quickstart local
+**Calendar and reports.** Payments, trials, goals and expenses by day. Monthly reports compare an unfinished month
+with the same days of the previous one.
 
-### Cerințe
+**Account.** Email confirmation, TOTP two-step sign-in with recovery codes, a list of devices, security activity,
+optional email reminders, a full JSON archive and account deletion.
 
-- .NET 10 SDK
-- PostgreSQL 16 (local sau Docker)
-- Node.js 24+
+## Run it locally
 
-### Backend
+You need the .NET 10 SDK, Node.js 24 and PostgreSQL 16.
 
 ```bash
 cd ExpenseTracker.Api
-
-# Copiază și editează variabilele de dev
-# Actualizează connection string-ul dacă PostgreSQL-ul tău ascultă pe alt port/user
-
-dotnet ef database update        # creează schema
-dotnet run --urls http://localhost:5000
-# → http://localhost:5000/swagger
+dotnet run --urls http://localhost:5000    # Development applies the migrations; Swagger at /swagger
 ```
-
-### Frontend
 
 ```bash
 cd expense-tracker-ui
-npm install
-npm run dev
-# → http://localhost:5173
+npm ci
+npm run dev                                # http://localhost:5173, /api is proxied to port 5000
 ```
 
-La primul acces va trebui să te înregistrezi pe pagina de Login.
+`./dev.sh` starts both. Without SMTP settings, Development writes the email codes to the log.
 
-### Script convenabil (rulează ambele)
+## Tests
+
+The backend suite needs an empty PostgreSQL database with the roles from `docker/postgres/roles.sql`. The exact
+commands are in [the CI workflow](.github/workflows/ci.yml).
 
 ```bash
-./dev.sh
+EXPENSE_TEST_POSTGRES='Host=...;Username=expense_app;...' \
+EXPENSE_TEST_POSTGRES_OWNER='Host=...;Username=expense_owner;...' dotnet test ExpenseTracker.sln -c Release
 ```
 
----
+```bash
+cd expense-tracker-ui
+npm run test:unit        # amounts, dates, quick entry, bank files
+npm run build            # the browser suites run against dist/
+npx playwright install chromium
+npm run test:expenses    # also: dashboard, sessions, goals, notifications, mfa, account-data, finance
+```
 
-## Deployment producție
+The browser suites use an in-memory API and check every screen at 1440, 390 and 320 px in both themes, including WCAG
+2.1 AA rules. `EXPENSE_UI_WIDTHS=390` limits a run to one width.
 
-Urmărește ghidul detaliat în [deploy.md](deploy.md).
+## Deploy
 
-### Pași rapizi
+[deploy.md](deploy.md) describes the full procedure. The short version for a new server:
 
 ```bash
-# 1. Clonează repo-ul pe VPS
-git clone https://github.com/Alexandru2984/expenseTracker_cs.git && cd expenseTracker_cs
-
-# 2. Completează variabilele de mediu
-cp .env.example .env && nano .env
-
-# 3. Rulează migrațiile
+cp .env.example .env                       # then fill in the values
 scripts/setup-database-roles.py apply
 docker compose run --rm migrate
-
-# 4. Construiește UI-ul și pornește serviciile
-docker compose up -d ui-builder
 docker compose up -d
 ```
 
-Configurarea Nginx de pe host trebuie să pointeze către portul loopback `8098` pentru API.
-Lansarea de producție folosește versiuni statice imuabile în `/opt/expense-tracker/releases/`;
-`frontend_dist` este folosit de fluxul simplu Docker Compose.
+The API listens on `127.0.0.1:8098` and Nginx on the host terminates TLS. Production serves immutable frontend
+releases from `/opt/expense-tracker/releases/`. A release build writes the public page into `index.html`, so it can
+be read without JavaScript.
 
----
+## Configuration
 
-## Variabile de mediu
+`.env.example` documents every variable. Never commit `.env`.
 
-Copiază `.env.example` în `.env` și completează valorile. **Nu comite niciodată `.env`.**
+| Variable | Meaning |
+|---|---|
+| `ConnectionStrings__DefaultConnection` | PostgreSQL connection of the data-only role |
+| `Jwt__Secret` | Signing key, at least 32 characters (`openssl rand -hex 32`) |
+| `Jwt__AccessTokenMinutes`, `Jwt__RefreshTokenDays` | Token lifetimes, 15 minutes and 14 days by default |
+| `Jwt__SessionMaxDays` | Longest time a session lasts without signing in again, 90 days by default |
+| `Mfa__EncryptionKey` | Separate 32-byte base64 key for TOTP secrets; back it up with the database |
+| `AllowedHosts` | The public host name |
+| `ForwardedHeaders__TrustedNetworks` | Exact addresses of the trusted proxy, for example the Docker gateway as `/32` |
+| `Cors__AllowedOrigins` | Empty in production, where the frontend has the same origin |
+| `Auth__AllowRegistration` | `false` stops new accounts |
+| `Smtp__*` | Mail server; `Smtp__Host` is required in production |
+| `Notifications__Enabled` | Global switch for email reminders |
+| `FinanceIntegration__Enabled` | Read-only export for the Finance F# application |
 
-| Variabilă | Descriere | Exemplu |
-|---|---|---|
-| `ConnectionStrings__DefaultConnection` | PostgreSQL connection string | `Host=db;Port=5432;Database=expense_tracker;Username=expense_user;Password=...` |
-| `Jwt__Secret` | Cheie secretă pentru semnarea token-urilor JWT | `openssl rand -hex 32` |
-| `Jwt__AccessTokenMinutes` | Durata access token (opțional, default 15) | `15` |
-| `Jwt__RefreshTokenDays` | Durata refresh token (opțional, default 14) | `14` |
-| `Cors__AllowedOrigins` | Origini CORS permise (virgulă, gol în prod) | `http://localhost:5173` |
-| `AllowedHosts` | Host-uri permise (domeniul real în prod) | `expenses.micutu.com` |
-| `ForwardedHeaders__TrustedNetworks` | CIDR-uri proxy explicite; Docker necesită gateway-ul real /32 | `127.0.0.1/32,::1/128` |
-| `Auth__AllowRegistration` | Permite înregistrări noi (`true`/`false`) | `true` |
-| `Smtp__Host` / `Smtp__Port` | Server SMTP (mailcow) + port | `mail.micutu.com` / `587` |
-| `Smtp__UseStartTls` | STARTTLS (`true`) sau SSL direct (`false`) | `true` |
-| `Smtp__User` / `Smtp__Password` | Credențiale mailbox expeditor | `noreply@micutu.com` / *(secret)* |
-| `Smtp__From` / `Smtp__FromName` | Adresa și numele expeditorului | `noreply@micutu.com` / `Expense Tracker` |
-| `ASPNETCORE_ENVIRONMENT` | Mediu .NET | `Production` |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | Credențiale container PostgreSQL | `expense_tracker` / `expense_user` / *(secret)* |
+## API
 
-> `Smtp__Host` este obligatoriu în producție. Numai în Development, dacă SMTP lipsește,
-> codurile sunt scrise în log pentru testare locală.
+Sessions use the cookies `__Host-access_token` and `__Host-refresh_token`, which scripts cannot read. A request that
+changes data must repeat the `__Host-csrf_token` cookie in the `X-CSRF-Token` header. Over plain HTTP in development
+the names have no `__Host-` prefix. Signed-in accounts may send 300 requests and 60 changes per minute; password and
+code checks are limited to 10 per minute and address.
 
----
+| Path | Purpose |
+|---|---|
+| `/health` | State of the application and the database |
+| `/api/auth/*` | Registration, confirmation, sign-in, second step, password reset, refresh, sign-out |
+| `/api/account`, `/api/account/*` | Profile, password, email, sessions, security events, MFA, notifications, archive, deletion |
+| `/api/transactions` | Expenses and income: list, create, edit, delete, `import`, `export`, `categories` |
+| `/api/subscriptions` | Subscriptions, `summary`, `insights`, `duplicates`, `calendar`, `rates/status`, `import`, `export` |
+| `/api/subscriptions/{id}/*` | `payments`, `skip`, `status`, `price-history` |
+| `/api/reports/month`, `/api/reports/calendar` | Figures of a month and its events by day |
+| `/api/budgets`, `/api/goals` | Budgets, savings goals and contributions |
+| `/api/integrations/finance/*` | Personal read-only export with its own token |
 
-## API Endpoints
+Edits send the version that was read; an outdated one gets `409`. More detail per area is in [docs](docs).
 
-Sesiunea folosește cookie-uri httpOnly (`access_token` + `refresh_token`). Request-urile mutante
-necesită header `X-CSRF-Token` egal cu cookie-ul `csrf_token` (double-submit). `/api/auth/*` și
-`/health` sunt publice; restul necesită sesiune validă.
-
-| Method | Endpoint | Descriere |
-|---|---|---|
-| `GET` | `/health` | Status aplicație + baza de date |
-| `POST` | `/api/auth/register` | Înregistrare (cont neverificat + cod pe email) |
-| `POST` | `/api/auth/verify-email` | Confirmă codul și autentifică |
-| `POST` | `/api/auth/resend-code` | Retrimite codul de verificare |
-| `POST` | `/api/auth/login` | Autentificare (blocată dacă emailul nu e verificat) |
-| `POST` | `/api/auth/forgot-password` / `reset-password` | Resetare parolă prin cod email |
-| `POST` | `/api/auth/refresh` / `logout` | Rotație token / deconectare |
-| `GET` | `/api/auth/me` | Identitatea curentă |
-| `GET` | `/api/account` | Info cont (email, status verificare) |
-| `POST` | `/api/account/change-password` / `change-email` / `logout-all` | Gestionare cont |
-| `GET` | `/api/subscriptions` | Listă paginată (`search`, `sortBy`, `status`) |
-| `POST` `PUT` `DELETE` | `/api/subscriptions[/{id}]` | CRUD abonamente |
-| `GET` | `/api/subscriptions/summary` | Totaluri per valută + scadențe |
-| `GET` | `/api/subscriptions/export` | Export CSV |
-| `POST` | `/api/subscriptions/import` | Import CSV |
-| `GET` | `/api/subscriptions/rates` | Curs valutar live |
-| `GET` | `/api/subscriptions/rates/status` | Cursuri + sursă live/fallback și data preluării |
-| `GET` | `/api/subscriptions/insights` | Prognoză, categorii, plăți viitoare, scadențe vechi și economii |
-| `GET` | `/api/subscriptions/calendar` | Export ICS al următoarelor scadențe salvate |
-| `POST` | `/api/subscriptions/{id}/status` | Suspendare/reactivare (`{ isActive: false/true }`) |
-| `GET` | `/api/subscriptions/{id}/price-history` | Istoric propriu de cost/valută/frecvență, paginat |
-| `GET` | `/api/subscriptions/duplicates` | Posibile duplicate pe întregul cont, cu opțiune includeInactive |
-| `GET` / `DELETE` | `/api/account/sessions[/{id}]` | Listare/revocare sesiuni proprii |
-| `GET` / `POST` | `/api/budgets` | Listare și creare bugete proprii |
-| `PUT` / `DELETE` | `/api/budgets/{id}` | Editare/ștergere cu versiunea curentă |
-| `POST` | `/api/account/confirm-email-change` | Confirmarea noii adrese |
-| `DELETE` | `/api/account/pending-email` | Anularea schimbării emailului |
-
----
-
-## Backup & Restore
-
-### Backup manual
+## Backup and restore
 
 ```bash
 ./scripts/backup-db.sh
+./scripts/restore-db.sh backups/expense_tracker_TIMESTAMP.sql.gz
 ```
 
-### Restore
-
-```bash
-./scripts/restore-db.sh backups/expense_tracker_YYYY-MM-DD.sql.gz
-```
-
----
-
-## Teste
-
-```bash
-dotnet test ExpenseTracker.sln
-```
-
-Suita (xUnit) acoperă escaping-ul CSV anti-formula-injection, parserul CSV, hashing-ul
-token-urilor, rezolvarea IP-ului real, izolarea pe utilizator (ownership) și fluxul de auth
-(înregistrare → blocare login până la verificare) pe o bază de date in-memory.
-
----
-
-## Tech Stack
-
-| Layer | Tehnologie |
-|---|---|
-| Backend | ASP.NET Core 10 Web API |
-| ORM | Entity Framework Core 10 |
-| Baza de date | PostgreSQL 16 |
-| Email | MailKit (SMTP / mailcow) |
-| Frontend | Vue 3 + Vite + Tailwind CSS, instalabil ca PWA |
-| Teste | xUnit + WebApplicationFactory |
-| Reverse proxy | Nginx (Host) + Cloudflare |
-| Containerizare | Docker + Docker Compose |
-
-## Licență
+## License
 
 [MIT](LICENSE)
-
-## Audit și plan de produs
-
-[Constatări, remedieri verificate și etapele următoare](docs/AUDIT-AND-ROADMAP.md).
-
-Detalii: [securitatea conturilor](docs/ACCOUNT-SECURITY.md) și [bugete lunare](docs/BUDGETS.md).
-Continuare: [protecția loginului](docs/LOGIN-PROTECTION.md) și [istoricul prețurilor](docs/PRICE-HISTORY.md).
-Produs: [duplicate](docs/DUPLICATES.md), [note și probe](docs/SUBSCRIPTION-DETAILS.md), [CSV portabil](docs/CSV-PORTABILITY.md).
-
-## Conectare cu Finance F#
-
-Setări cont include tokenuri personale read-only pentru prognoze și alerte în Finance.
-Vezi [contractul și instrucțiunile](docs/FINANCE-INTEGRATION.md). Activare explicită prin
-`FinanceIntegration__Enabled=true`; nu se conectează automat conturile existente.

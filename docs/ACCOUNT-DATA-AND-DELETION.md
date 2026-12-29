@@ -16,7 +16,8 @@ TOTP nou ori cod de recuperare nefolosit. X-Account-Context este obligatoriu pe
 rutele noi, inclusiv pentru clienți legacy. Sesiunea este reverificată după
 lock-ul de cont, împiedicând o operație care aștepta în timpul revocării ei.
 
-Arhiva cuprinde profilul/emailul, metadata activării MFA, abonamente active și
+Arhiva cuprinde profilul/emailul, metadata activării MFA, cheltuielile și veniturile,
+activitatea de securitate din ultimele 180 de zile, abonamente active și
 suspendate cu note/linkuri/probe, istoric de preț, bugete, obiective inclusiv
 arhivate și contribuții. Include preferințe/consimțământ și istoricul notificărilor
 încă păstrat în DB, plus tipul/datele sesiunilor și tokenurilor Finance păstrate.

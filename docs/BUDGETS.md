@@ -1,5 +1,9 @@
 # Bugete lunare
 
+> Din decembrie 2026 bugetul se compară cu ce s-a cheltuit efectiv luna aceasta (`spentThisMonth`) plus ce mai este de
+> plătit pe abonamente până la finalul lunii (`dueThisMonth`). `monthlyPlanned`, descris mai jos, rămâne în API pentru
+> compatibilitate. Detalii: [Expenses and payments](EXPENSES-AND-PAYMENTS.md).
+
 Bugetele se salvează în PostgreSQL, separat pentru fiecare cont. Un buget poate
 acoperi toate categoriile dintr-o valută sau o singură categorie. Valutele nu sunt
 amestecate și nu se folosesc cursuri de schimb în calculul bugetului.
