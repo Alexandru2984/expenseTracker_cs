@@ -109,7 +109,9 @@ function api(state) {
   const travelling = await browser.newContext(), traveller = await travelling.newPage(), online = { signedIn: true, revision: 0, entries: [], keys: [], queries: [], reports: [], subscriptions: [], payments: [], skips: [] };
   await travelling.route('https://analytics.micutu.com/**', route => route.abort()); await travelling.route('**/api/**', api(online));
   await traveller.goto(base); await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor();
-  await traveller.evaluate(() => navigator.serviceWorker.ready); await traveller.reload(); await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor(); await traveller.waitForLoadState('networkidle');
+  // Not serviceWorker.ready: it waits forever when the worker could not be loaded, and evaluate has no time limit.
+  await traveller.waitForFunction(() => navigator.serviceWorker.getRegistration().then(found => found?.active?.state === 'activated'));
+  await traveller.reload(); await traveller.getByRole('heading', { name: 'Bună, ana.', exact: true }).waitFor(); await traveller.waitForLoadState('networkidle');
   await travelling.unroute('**/api/**'); await travelling.route('**/api/**', route => route.abort('internetdisconnected')); await travelling.setOffline(true); await traveller.reload();
   await traveller.getByRole('heading', { name: 'Nu ne putem conecta', exact: true }).waitFor(); checks++;
   const stored = await traveller.evaluate(async () => (await Promise.all((await caches.keys()).map(async key => (await (await caches.open(key)).keys()).map(r => new URL(r.url).pathname)))).flat());
