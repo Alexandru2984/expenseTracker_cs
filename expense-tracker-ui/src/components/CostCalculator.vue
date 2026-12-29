@@ -5,6 +5,7 @@ import { parseAmount } from '../lib/amount.js'
 import { number, plural } from '../lib/format.js'
 import { services } from '../lib/services.js'
 
+defineProps({ page: Boolean }) // On its own page the title is the title of the page.
 const emit = defineEmits(['start'])
 const rows = ref([{ name: 'Netflix', amount: '40' }, { name: 'Spotify', amount: '30' }, { name: 'Digi', amount: '45' }])
 const value = row => { const amount = parseAmount(row.amount); return amount > 0 && amount <= 1_000_000 ? Math.round(amount * 100) / 100 : 0 }
@@ -20,8 +21,9 @@ function start() {
 
 <template>
   <section id="calculator" aria-labelledby="calculator-title">
-    <h2 id="calculator-title" class="!text-2xl sm:!text-3xl">Cât te costă abonamentele într-un an?</h2>
-    <p class="mt-2 text-muted">Sumele de mai jos sunt exemple. Scrie ce plătești tu pe lună.</p>
+    <h1 v-if="page" id="calculator-title" class="!text-[clamp(2.1rem,5.6vw,3.5rem)] !leading-[1.05] max-w-[46rem]">Calculator de abonamente: cât plătești într-un an?</h1>
+    <h2 v-else id="calculator-title" class="!text-2xl sm:!text-3xl">Cât te costă abonamentele într-un an?</h2>
+    <p class="mt-2 text-muted" :class="page && 'mt-4 text-lg'">Sumele de mai jos sunt exemple. Scrie ce plătești tu pe lună.</p>
     <div class="grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] gap-x-14 gap-y-8 mt-6">
       <div>
         <ul class="rows">
