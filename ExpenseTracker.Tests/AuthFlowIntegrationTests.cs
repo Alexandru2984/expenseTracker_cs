@@ -17,12 +17,14 @@ namespace ExpenseTracker.Tests;
 /// </summary>
 public class TestApiFactory : WebApplicationFactory<Program>
 {
+    public const string PasskeyOrigin = "https://expenses.example.com";
     private readonly string _dbName = Guid.NewGuid().ToString();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("FinanceIntegration:Enabled", "true");
+        builder.UseSetting("Passkeys:Origin", PasskeyOrigin);
         builder.UseSetting("Jwt:Secret", "test-secret-key-at-least-32-characters-long!!");
         builder.UseSetting("ConnectionStrings:DefaultConnection",
             "Host=localhost;Database=dummy;Username=x;Password=y");

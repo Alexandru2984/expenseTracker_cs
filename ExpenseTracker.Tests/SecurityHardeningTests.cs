@@ -57,6 +57,8 @@ public class SecurityHardeningTests(TestApiFactory factory)
     [InlineData("change-password")]
     [InlineData("change-email")]
     [InlineData("finance-tokens")]
+    [InlineData("passkeys/options")]
+    [InlineData("calendar-feed")]
     public async Task Password_guessing_inside_a_session_activates_the_account_backoff(string path)
     {
         var (client, id) = await Account();
@@ -71,6 +73,8 @@ public class SecurityHardeningTests(TestApiFactory factory)
     [InlineData("change-password")]
     [InlineData("change-email")]
     [InlineData("finance-tokens")]
+    [InlineData("passkeys/options")]
+    [InlineData("calendar-feed")]
     public async Task Sensitive_changes_need_an_unused_mfa_code_when_mfa_is_enabled(string path)
     {
         var (client, id) = await Account(mfa: true);

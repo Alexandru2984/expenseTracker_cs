@@ -12,7 +12,10 @@ public enum SecurityEventKind
     MfaDisabled,
     RecoveryCodesReplaced,
     FinanceTokenCreated,
-    SignedOutEverywhere
+    SignedOutEverywhere,
+    PasskeyAdded,
+    PasskeyRemoved,
+    CalendarLinkCreated
 }
 
 /// <summary>What happened to the account's access, for its owner. No IP address and no raw User-Agent.</summary>

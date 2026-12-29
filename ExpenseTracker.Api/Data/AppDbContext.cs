@@ -27,6 +27,9 @@ public class AppDbContext : DbContext
     public DbSet<MfaLoginChallenge> MfaLoginChallenges => Set<MfaLoginChallenge>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
     public DbSet<LedgerEntry> Ledger => Set<LedgerEntry>();
+    public DbSet<Passkey> Passkeys => Set<Passkey>();
+    public DbSet<PasskeyChallenge> PasskeyChallenges => Set<PasskeyChallenge>();
+    public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
 
     public Task<User?> FindUserByUsernameAsync(string username)
     {
@@ -129,6 +132,32 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<Passkey>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.CredentialId).HasMaxLength(1023).IsRequired();
+            entity.Property(e => e.PublicKey).HasMaxLength(4096).IsRequired();
+            entity.Property(e => e.SignatureCounter).IsConcurrencyToken();
+            entity.Property(e => e.Name).HasMaxLength(Passkey.MaximumNameLength).IsRequired();
+            entity.HasIndex(e => e.CredentialId).IsUnique();
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PasskeyChallenge>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Options).IsRequired();
+            entity.HasIndex(e => e.ExpiresAt);
+            entity.HasIndex(e => e.UserId);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CalendarFeed>(entity =>
+        {
+            entity.HasKey(e => e.UserId);
+            entity.Property(e => e.KeyHash).HasMaxLength(64).IsRequired().IsConcurrencyToken();
+            entity.HasIndex(e => e.KeyHash).IsUnique();
+            entity.HasOne(e => e.User).WithOne().HasForeignKey<CalendarFeed>(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<LedgerEntry>(entity =>
         {
             entity.ToTable("Ledger", table =>
