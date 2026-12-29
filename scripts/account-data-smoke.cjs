@@ -4,6 +4,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
+const {signOut}=require('./ui-navigation.cjs');
 const username='D'.repeat(50),password='synthetic-private-password',accountContext='A'.repeat(64);
 const archive={format:'expense-tracker-account',schemaVersion:1,profile:{username},subscriptions:[{name:'private archive <img src=x onerror="window.__archiveXss=true">'}]};
 (async()=>{
@@ -98,7 +99,7 @@ const archive={format:'expense-tracker-account',schemaVersion:1,profile:{usernam
    await page.goto(origin+'/?scenario=late#data');await panel.getByRole('button',{name:'Descarcă arhiva JSON',exact:true}).click();await proof();
    await panel.getByRole('button',{name:'Descarcă datele confirmate',exact:true}).click();await exportEntered;
    await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
-   await page.getByRole('button',{name:'Ieșire',exact:true}).click();await page.getByRole('button',{name:'Conectare',exact:true}).waitFor();releaseExport();
+   await signOut(page);await page.getByRole('button',{name:'Conectare',exact:true}).waitFor();releaseExport();
    await page.waitForTimeout(150);assert.equal(downloads.length,1);
    assert.equal(await page.evaluate(pw=>[localStorage,sessionStorage].some(s=>JSON.stringify(s).includes(pw)||JSON.stringify(s).includes('private archive')),password),false);
    assert.deepEqual(errors,[]);assert.equal(exportRequests,4);checks+=4;

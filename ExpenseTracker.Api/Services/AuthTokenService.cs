@@ -21,14 +21,23 @@ public class AuthTokenService
     public const string CsrfHeader = "X-CSRF-Token";
     public const string AccountContextHeader = "X-Account-Context";
 
-    // Refresh cookie is only sent to the auth endpoints that need it.
-    public const string RefreshPath = "/api/auth";
+    /// <summary>
+    /// Over HTTPS every cookie has the __Host- prefix: browsers then reject one set by another
+    /// *.micutu.com application, so a sibling cannot plant a session or a CSRF token.
+    /// </summary>
+    public static string CookieName(string name, bool secure) => secure ? "__Host-" + name : name;
+
+    // Over plain HTTP (development) the refresh cookie is only sent to the endpoints that need it.
+    // The __Host- prefix requires the root path.
+    public static string RefreshPath(bool secure) => secure ? "/" : "/api/auth";
 
     private readonly IConfiguration _config;
 
     public AuthTokenService(IConfiguration config) => _config = config;
 
     private int AccessMinutes => _config.GetValue<int?>("Jwt:AccessTokenMinutes") ?? 15;
+    /// <summary>A session ends this many days after sign-in, however active it is.</summary>
+    public int SessionMaxDays => _config.GetValue<int?>("Jwt:SessionMaxDays") ?? 90;
     public int RefreshDays => _config.GetValue<int?>("Jwt:RefreshTokenDays") ?? 14;
 
     public (string token, DateTime expiresAt) CreateAccessToken(User user, Guid sessionId)
@@ -98,19 +107,19 @@ public class AuthTokenService
         string accessToken, DateTime accessExpiresAt,
         string refreshToken, DateTime refreshExpiresAt)
     {
-        res.Cookies.Append(AccessCookie, accessToken, CookieOpts(secure, "/", accessExpiresAt));
-        res.Cookies.Append(RefreshCookie, refreshToken, CookieOpts(secure, RefreshPath, refreshExpiresAt));
+        res.Cookies.Append(CookieName(AccessCookie, secure), accessToken, CookieOpts(secure, "/", accessExpiresAt));
+        res.Cookies.Append(CookieName(RefreshCookie, secure), refreshToken, CookieOpts(secure, RefreshPath(secure), refreshExpiresAt));
     }
 
     public void ClearAuthCookies(HttpResponse res, bool secure)
     {
-        res.Cookies.Delete(AccessCookie, new CookieOptions
+        res.Cookies.Delete(CookieName(AccessCookie, secure), new CookieOptions
         {
             Secure = secure, SameSite = SameSiteMode.Strict, Path = "/"
         });
-        res.Cookies.Delete(RefreshCookie, new CookieOptions
+        res.Cookies.Delete(CookieName(RefreshCookie, secure), new CookieOptions
         {
-            Secure = secure, SameSite = SameSiteMode.Strict, Path = RefreshPath
+            Secure = secure, SameSite = SameSiteMode.Strict, Path = RefreshPath(secure)
         });
     }
 

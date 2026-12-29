@@ -57,9 +57,11 @@ public sealed class AccountArchive(AppDbContext db,TimeProvider clock,AuthTokenS
         writer.WriteString("notice","Arhivă privată. Nu conține parole, tokenuri, coduri de email, chei sau coduri MFA. Nu este un backup de autentificare și nu se importă automat în Finance F#.");
         await writer.FlushAsync(ct);
         await Section("subscriptions",db.Subscriptions.AsNoTracking().Where(s=>s.UserId==userId).OrderBy(s=>s.Id)
-            .Select(s=>new {s.Id,s.ImportSourceId,s.Name,s.Cost,s.Currency,s.BillingPeriod,s.NextBillingDate,s.Category,s.IsActive,s.Notes,s.ProviderUrl,s.TrialEndsOn,s.CreatedAt,s.UpdatedAt}),writer,ct);
+            .Select(s=>new {s.Id,s.ImportSourceId,s.Name,s.Cost,s.Currency,s.BillingPeriod,s.NextBillingDate,s.BillingDay,s.AutoRecord,s.Category,s.IsActive,s.Notes,s.ProviderUrl,s.TrialEndsOn,s.CreatedAt,s.UpdatedAt}),writer,ct);
         await Section("priceHistory",db.SubscriptionPriceChanges.AsNoTracking().Where(p=>p.Subscription.UserId==userId).OrderBy(p=>p.SubscriptionId).ThenBy(p=>p.ChangedAt).ThenBy(p=>p.Id)
             .Select(p=>new {p.Id,p.SubscriptionId,p.ChangedAt,p.PreviousCost,p.PreviousCurrency,p.PreviousBillingPeriod,p.Cost,p.Currency,p.BillingPeriod}),writer,ct);
+        await Section("transactions",db.Ledger.AsNoTracking().Where(e=>e.UserId==userId).OrderBy(e=>e.OccurredOn).ThenBy(e=>e.Id)
+            .Select(e=>new {e.Id,e.Kind,e.Title,e.Amount,e.Currency,e.Category,e.OccurredOn,e.Note,e.SubscriptionId,e.CreatedAt,e.UpdatedAt}),writer,ct);
         await Section("budgets",db.Budgets.AsNoTracking().Where(b=>b.UserId==userId).OrderBy(b=>b.Id)
             .Select(b=>new {b.Id,b.Currency,b.Category,b.MonthlyLimit,b.CreatedAt,b.UpdatedAt}),writer,ct);
         await Section("goals",db.SavingsGoals.AsNoTracking().Where(g=>g.UserId==userId).OrderBy(g=>g.Id)
@@ -71,7 +73,9 @@ public sealed class AccountArchive(AppDbContext db,TimeProvider clock,AuthTokenS
         await Section("notificationHistory",db.NotificationOutbox.AsNoTracking().Where(n=>n.UserId==userId).OrderBy(n=>n.CreatedAt).ThenBy(n=>n.Id)
             .Select(n=>new {n.Id,n.LocalDate,n.TimeZone,n.State,n.Attempts,n.ErrorCode,n.CreatedAt,n.CompletedAt}),writer,ct);
         await Section("accessHistory",db.RefreshTokens.AsNoTracking().Where(t=>t.UserId==userId).OrderBy(t=>t.CreatedAt).ThenBy(t=>t.Id)
-            .Select(t=>new {kind=t.TokenHash.StartsWith("finance:")?"finance-read-token":"browser-session",t.CreatedAt,t.ExpiresAt,t.RevokedAt,t.WasRotated}),writer,ct);
+            .Select(t=>new {kind=t.TokenHash.StartsWith("finance:")?"finance-read-token":"browser-session",t.Device,t.StartedAt,t.CreatedAt,t.ExpiresAt,t.RevokedAt,t.WasRotated}),writer,ct);
+        await Section("securityEvents",db.SecurityEvents.AsNoTracking().Where(e=>e.UserId==userId).OrderBy(e=>e.OccurredAt).ThenBy(e=>e.Id)
+            .Select(e=>new {e.Id,e.Kind,e.Device,e.OccurredAt}),writer,ct);
         writer.WriteEndObject();await writer.FlushAsync(ct);
         if(transaction is not null)await transaction.CommitAsync(ct);
         destination.Position=0;

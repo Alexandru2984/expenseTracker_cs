@@ -7,6 +7,7 @@ public class AccountDto
     public string Username { get; set; } = string.Empty;
     public string? Email { get; set; }
     public bool EmailVerified { get; set; }
+    public bool MfaEnabled { get; set; }
     public string? PendingEmail { get; set; }
     public DateTime? PendingEmailExpiresAt { get; set; }
     public int EmailRetryAfterSeconds { get; set; }
@@ -15,11 +16,15 @@ public class AccountDto
 
 public class ChangePasswordDto
 {
-    [Required]
+    [Required, StringLength(128)]
     public string CurrentPassword { get; set; } = string.Empty;
 
+    /// <summary>Required when MFA is enabled.</summary>
+    [StringLength(30)]
+    public string? Code { get; set; }
+
     [Required]
-    [StringLength(100, MinimumLength = 8)]
+    [StringLength(100)]
     public string NewPassword { get; set; } = string.Empty;
 }
 
@@ -27,6 +32,10 @@ public class ChangeEmailDto
 {
     [Required, StringLength(128)]
     public string CurrentPassword { get; set; } = string.Empty;
+
+    /// <summary>Required when MFA is enabled.</summary>
+    [StringLength(30)]
+    public string? Code { get; set; }
 
     [Required]
     [EmailAddress]

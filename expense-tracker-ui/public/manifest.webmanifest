@@ -1,17 +1,22 @@
 {
+  "id": "/",
   "name": "Expense Tracker",
   "short_name": "Expenses",
-  "description": "Urmărește-ți abonamentele și cheltuielile recurente, cu totaluri multi-valută și grafice.",
+  "description": "Cheltuieli, abonamente, bugete și economii într-un singur loc.",
   "lang": "ro",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#0a0a0a",
-  "theme_color": "#6366f1",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "categories": ["finance", "productivity"],
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Adaugă o cheltuială", "short_name": "Cheltuială", "url": "/?add=cheltuiala", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Adaugă un abonament", "short_name": "Abonament", "url": "/?add=abonament", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

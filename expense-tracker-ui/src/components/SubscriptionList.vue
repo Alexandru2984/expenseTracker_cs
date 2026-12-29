@@ -1,136 +1,56 @@
 <script setup>
+import { ref } from 'vue'
+import { Check, ChevronDown, ExternalLink } from 'lucide-vue-next'
+import { dayLabel, daysBetween, fullDay, money, today } from '../lib/format.js'
 import { providerLink, trialInfo } from '../subscriptionDetails.js'
-defineProps({
-  subscriptions: {
-    type: Array,
-    required: true
-  },
-  pendingIds: { type: Set, default: () => new Set() }
-})
 
-const emit = defineEmits(['edit', 'delete', 'status', 'duplicate', 'history'])
-
-const CATEGORY_COLORS = {
-  Streaming: 'bg-pink-500/15 text-pink-600 dark:text-pink-300',
-  Hosting: 'bg-blue-500/15 text-blue-600 dark:text-blue-300',
-  Infrastructure: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300',
-  SaaS: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
-  Entertainment: 'bg-orange-500/15 text-orange-600 dark:text-orange-300',
-  Music: 'bg-green-500/15 text-green-600 dark:text-green-300',
-  Gaming: 'bg-yellow-500/15 text-yellow-700 dark:text-yellow-300'
-}
-
-function categoryColor(cat) {
-  return CATEGORY_COLORS[cat] ?? 'bg-gray-500/15 text-gray-600 dark:text-gray-300'
-}
-
-function formatDate(dateStr) {
-  // dateStr is YYYY-MM-DD (DateOnly from API)
-  const [year, month, day] = dateStr.split('-').map(Number)
-  return new Date(year, month - 1, day).toLocaleDateString('ro-RO', {
-    day: '2-digit', month: 'short', year: 'numeric'
-  })
-}
-
-// Highlight subscriptions whose next payment is overdue or within a week.
-function dueInfo(sub) {
-  if (!sub.isActive || !sub.nextBillingDate) return null
-  const [y, m, d] = sub.nextBillingDate.split('-').map(Number)
-  const due = new Date(y, m - 1, d)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const days = Math.round((due - today) / 86400000)
-  if (days < 0) return { label: 'Restant', cls: 'bg-red-500/15 text-red-500' }
-  if (days === 0) return { label: 'Scadent azi', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' }
-  if (days <= 7) return { label: `În ${days} ${days === 1 ? 'zi' : 'zile'}`, cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' }
-  return null
+defineProps({ subscriptions: { type: Array, required: true }, pendingIds: { type: Set, default: () => new Set() }, filtered: Boolean })
+const emit = defineEmits(['edit', 'delete', 'status', 'duplicate', 'history', 'pay', 'new'])
+const opened = ref(new Set())
+const toggle = id => { opened.value.has(id) ? opened.value.delete(id) : opened.value.add(id) }
+function due(sub) {
+  if (!sub.isActive) return { text: 'În pauză', tone: 'text-muted' }
+  const days = daysBetween(today(), sub.nextBillingDate.slice(0, 10))
+  if (days < 0) return { text: `Scadență trecută, ${dayLabel(sub.nextBillingDate.slice(0, 10))}`, tone: 'text-bad font-semibold' }
+  if (days === 0) return { text: 'Se plătește azi', tone: 'text-warn font-semibold' }
+  return { text: days <= 7 ? `În ${days === 1 ? 'o zi' : `${days} zile`}, ${dayLabel(sub.nextBillingDate.slice(0, 10))}` : dayLabel(sub.nextBillingDate.slice(0, 10)), tone: days <= 7 ? 'text-warn font-semibold' : 'text-muted' }
 }
 </script>
 
 <template>
-  <div v-if="subscriptions.length === 0" class="flex flex-col items-center justify-center text-center py-16 px-4">
-    <div class="w-14 h-14 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-2xl mb-3">📭</div>
-    <p class="font-bold text-gray-600 dark:text-gray-300">Niciun abonament găsit</p>
-    <p class="text-sm text-gray-400 mt-1">Adaugă primul abonament cu butonul „+ Nou" sau ajustează filtrele.</p>
+  <div v-if="!subscriptions.length" class="notice !p-6">
+    <p class="font-bold text-base">{{ filtered ? 'Niciun abonament nu se potrivește.' : 'Nu ai niciun abonament aici.' }}</p>
+    <p class="mt-1 text-muted">{{ filtered ? 'Schimbă textul căutat sau starea aleasă.' : 'Adaugă primul și îți arătăm cât costă pe an și când se plătește.' }}</p>
+    <button v-if="!filtered" type="button" class="btn mt-4" @click="emit('new')">Adaugă primul abonament</button>
   </div>
-
-  <div v-else class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 p-4">
-    <article
-      v-for="sub in subscriptions"
-      :key="sub.id"
-      class="bg-white dark:bg-gray-900 border rounded-2xl p-5 flex flex-col gap-3 transition hover:border-indigo-500/50 shadow-sm"
-      :class="sub.isActive ? 'border-gray-100 dark:border-gray-800' : 'border-dashed border-gray-300 dark:border-gray-600'"
-    >
-      <!-- Header -->
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <h3 class="font-bold text-gray-900 dark:text-white text-base leading-tight break-words">{{ sub.name }}</h3>
-          <span
-            v-if="sub.category"
-            class="inline-block mt-1 text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-bold"
-            :class="categoryColor(sub.category)"
-          >
-            {{ sub.category }}
-          </span>
+  <ul v-else class="rows">
+    <li v-for="sub in subscriptions" :key="sub.id">
+      <article :aria-label="sub.name" class="py-3.5">
+        <div class="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-4 gap-y-2">
+          <div class="min-w-0">
+            <h3 :class="!sub.isActive && 'text-muted'">{{ sub.name }}</h3>
+            <p class="text-xs mt-0.5"><span v-if="sub.category" class="text-muted">{{ sub.category }} · </span><span :class="due(sub).tone">{{ due(sub).text }}</span><span v-if="sub.autoRecord && sub.isActive" class="text-muted"> · se înregistrează automat</span></p>
+            <p v-if="sub.details?.trialEndsOn" class="text-xs mt-0.5 font-semibold text-warn">{{ trialInfo(sub.details.trialEndsOn)?.label }}, {{ fullDay(sub.details.trialEndsOn) }}</p>
+          </div>
+          <p class="text-right num"><span class="font-bold block whitespace-nowrap">{{ money(sub.cost, sub.currency) }}</span><span class="hint">pe {{ sub.billingPeriod === 'Yearly' ? 'an' : 'lună' }}</span></p>
+          <div class="col-span-2 sm:col-span-1 flex gap-2 justify-end">
+            <button v-if="sub.isActive" type="button" class="btn-line flex-1 sm:flex-none" :aria-label="`Plătit ${sub.name}`" :disabled="pendingIds.has(sub.id)" @click="emit('pay', { ...sub, date: sub.nextBillingDate.slice(0, 10) })"><Check :size="16" aria-hidden="true" /> Plătit</button>
+            <button type="button" class="btn-line flex-1 sm:flex-none" :aria-label="`Detalii ${sub.name}`" :aria-expanded="opened.has(sub.id)" @click="toggle(sub.id)">Detalii <ChevronDown :size="16" :class="opened.has(sub.id) && 'rotate-180'" aria-hidden="true" /></button>
+          </div>
         </div>
-        <span
-          class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-md font-bold shrink-0"
-          :class="sub.isActive ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-gray-100 dark:bg-gray-800 text-gray-500'"
-        >
-          {{ sub.isActive ? 'Activ' : 'Suspendat' }}
-        </span>
-      </div>
-
-      <!-- Cost -->
-      <div class="flex flex-wrap items-baseline gap-1">
-        <span class="text-2xl font-black text-gray-900 dark:text-white break-all">{{ sub.cost.toFixed(2) }}</span>
-        <span class="text-xs font-bold text-gray-400">{{ sub.currency }}</span>
-        <span class="text-[10px] font-bold text-gray-400 uppercase ml-1">/ {{ sub.billingPeriod === 'Monthly' ? 'lună' : 'an' }}</span>
-      </div>
-
-      <!-- Next billing -->
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="text-[11px] text-gray-400 font-medium">
-          Următoarea plată: <span class="text-gray-700 dark:text-gray-300">{{ formatDate(sub.nextBillingDate) }}</span>
+        <div v-if="opened.has(sub.id)" class="mt-3 rounded-lg bg-soft p-4 space-y-3 text-sm">
+          <p>Următoarea plată: <strong>{{ fullDay(sub.nextBillingDate.slice(0, 10)) }}</strong></p>
+          <a v-if="providerLink(sub.details?.providerUrl)" :href="providerLink(sub.details.providerUrl).href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" :aria-label="`Pagina furnizorului ${sub.name}: ${providerLink(sub.details.providerUrl).host}`" class="link break-all">{{ providerLink(sub.details.providerUrl).host }} <ExternalLink :size="14" aria-hidden="true" /></a>
+          <details v-if="sub.details?.notes"><summary class="cursor-pointer font-semibold min-h-8">Note despre {{ sub.name }}</summary><p class="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ sub.details.notes }}</p></details>
+          <div class="flex flex-wrap gap-x-5">
+            <button type="button" class="link" :aria-label="`Editează ${sub.name}`" :disabled="pendingIds.has(sub.id)" @click="emit('edit', sub)">Editează</button>
+            <button type="button" class="link" :aria-label="`${sub.isActive ? 'Suspendă' : 'Reactivează'} ${sub.name}`" :disabled="pendingIds.has(sub.id)" @click="emit('status', sub)">{{ sub.isActive ? 'Suspendă' : 'Reactivează' }}</button>
+            <button type="button" class="link" :aria-label="`Istoric preț ${sub.name}`" @click="emit('history', sub)">Istoric preț</button>
+            <button type="button" class="link" :aria-label="`Duplică ${sub.name}`" :disabled="pendingIds.has(sub.id)" @click="emit('duplicate', sub)">Duplică</button>
+            <button type="button" class="link-bad" :aria-label="`Șterge ${sub.name}`" :disabled="pendingIds.has(sub.id)" @click="emit('delete', sub)">Șterge</button>
+          </div>
         </div>
-        <span v-if="dueInfo(sub)" :class="dueInfo(sub).cls" class="text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap">
-          {{ dueInfo(sub).label }}
-        </span>
-      </div>
-
-      <!-- Actions -->
-      <div v-if="sub.details?.trialEndsOn" class="rounded-xl px-3 py-2 text-xs bg-violet-50 dark:bg-violet-500/10 text-violet-800 dark:text-violet-200">
-        <p class="font-semibold">{{ trialInfo(sub.details.trialEndsOn)?.label }}</p>
-        <p class="mt-1">Final probă: {{ formatDate(sub.details.trialEndsOn) }}</p>
-      </div>
-      <a v-if="providerLink(sub.details?.providerUrl)" :href="providerLink(sub.details.providerUrl).href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" :aria-label="`Pagina furnizorului ${sub.name}: ${providerLink(sub.details.providerUrl).host}`" class="text-xs font-semibold text-indigo-700 dark:text-indigo-300 py-2 break-all hover:underline">{{ providerLink(sub.details.providerUrl).host }} ↗</a>
-      <details v-if="sub.details?.notes" class="text-xs rounded-xl bg-gray-50 dark:bg-gray-800 p-3">
-        <summary class="cursor-pointer font-semibold text-gray-700 dark:text-gray-200">Note despre {{ sub.name }}</summary>
-        <p class="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-600 dark:text-gray-300">{{ sub.details.notes }}</p>
-      </details>
-      <button type="button" @click="emit('history', sub)" :aria-label="`Istoric preț ${sub.name}`" class="text-left text-xs font-semibold text-indigo-700 dark:text-indigo-300 py-2 hover:underline">Istoric preț →</button>
-      <div class="flex flex-wrap gap-2">
-        <button type="button" :disabled="pendingIds.has(sub.id)" @click="emit('status', sub)" :aria-label="`${sub.isActive ? 'Suspendă' : 'Reactivează'} ${sub.name}`" class="flex-1 text-xs font-semibold rounded-xl px-3 py-2.5 text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-500/10 disabled:opacity-50">{{ sub.isActive ? 'Suspendă' : 'Reactivează' }}</button>
-        <button type="button" :disabled="pendingIds.has(sub.id)" @click="emit('duplicate', sub)" :aria-label="`Duplică ${sub.name}`" class="flex-1 text-xs font-semibold rounded-xl px-3 py-2.5 text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-800 disabled:opacity-50">Duplică</button>
-      </div>
-      <div class="flex gap-2 pt-1 mt-auto">
-        <button
-          @click="emit('edit', sub)"
-          :disabled="pendingIds.has(sub.id)"
-          :aria-label="`Editează ${sub.name}`"
-          class="flex-1 text-xs font-bold bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white py-2 rounded-xl transition"
-        >
-          Editează
-        </button>
-        <button
-          @click="emit('delete', sub.id)"
-          :disabled="pendingIds.has(sub.id)"
-          :aria-label="`Șterge ${sub.name}`"
-          class="flex-1 text-xs font-bold bg-red-500/5 dark:bg-red-500/10 hover:bg-red-500/10 dark:hover:bg-red-500/20 text-red-500 py-2 rounded-xl transition"
-        >
-          Șterge
-        </button>
-      </div>
-    </article>
-  </div>
+      </article>
+    </li>
+  </ul>
 </template>

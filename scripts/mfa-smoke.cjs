@@ -5,6 +5,7 @@ const deps=path.resolve(__dirname,'../expense-tracker-ui'),root=path.join(deps,'
 const {chromium}=require(require.resolve('playwright',{paths:[deps]}));
 const AxeBuilder=require(require.resolve('@axe-core/playwright',{paths:[deps]})).default;
 const defaults=require('./notification-fixture.cjs');
+const {signOut}=require('./ui-navigation.cjs');
 const secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',password='synthetic-mfa-password',contextId='A'.repeat(64);
 const codes=Array.from({length:10},(_,i)=>'ABCDE-F0123-45678-'+String(i).padStart(5,'0'));
 (async()=>{
@@ -109,7 +110,7 @@ const codes=Array.from({length:10},(_,i)=>'ABCDE-F0123-45678-'+String(i).padStar
    slow=true;await panel.getByLabel('Parola pentru configurarea MFA',{exact:true}).fill(password);
    await panel.getByRole('button',{name:'Configurează autentificatorul',exact:true}).click();await entered;
    await page.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
-   await page.getByRole('button',{name:'Ieșire',exact:true}).click();await page.getByRole('button',{name:'Conectare',exact:true}).waitFor();releaseSetup();
+   await signOut(page);await page.getByRole('button',{name:'Conectare',exact:true}).waitFor();releaseSetup();
    await page.waitForTimeout(100);assert.equal(await page.getByLabel('Cheie manuală MFA',{exact:true}).count(),0);checks++;
    const beginLogin=async()=>{
     await page.getByLabel('Username',{exact:true}).fill('mfa-fixture');await page.getByLabel('Parolă',{exact:true}).fill(password);
@@ -125,7 +126,7 @@ const codes=Array.from({length:10},(_,i)=>'ABCDE-F0123-45678-'+String(i).padStar
    await page.getByText('Cod MFA incorect sau deja folosit.',{exact:true}).waitFor();assert.equal(refreshes,before);checks++;
    await audit('body');
    await page.getByRole('button',{name:'Folosește un cod de recuperare',exact:true}).click();await page.getByLabel('Cod de recuperare',{exact:true}).fill(codes[0]);
-   await page.getByRole('button',{name:'Verifică MFA și intră',exact:true}).click();await page.getByRole('button',{name:'Ieșire',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Verifică MFA și intră',exact:true}).click();await page.getByRole('heading',{name:'Bună, mfa-fixture.',exact:true}).waitFor();
    assert.equal(loginProofs,3);assert.equal(authed,true);assert.deepEqual(errors,[]);assert.ok(external.every(s=>s==='https://analytics.micutu.com'),'No external QR provider');checks+=4;
    await context.close();
   }

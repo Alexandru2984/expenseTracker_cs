@@ -32,12 +32,13 @@ api.interceptors.request.use(config => {
   syncSessionBoundary()
   requireSession(config._sessionGeneration)
   const url = config.url ?? ''
-  const business = /^\/(account|subscriptions|budgets|goals)(\/|$)/.test(url) && !/^\/subscriptions\/rates(?:\/|$)/.test(url)
+  const business = /^\/(account|subscriptions|budgets|goals|transactions|reports)(\/|$)/.test(url) && !/^\/subscriptions\/rates(?:\/|$)/.test(url)
   if (business && !accountContext) throw new axios.CanceledError('Verifică mai întâi identitatea contului.')
   if (accountContext && (business || /^\/auth\/(refresh|logout)$/.test(url))) config.headers['X-Account-Context'] = accountContext
   const method = (config.method ?? 'get').toLowerCase()
   if (['post', 'put', 'patch', 'delete'].includes(method)) {
-    const csrf = getCookie('csrf_token')
+    // Over HTTPS the cookie carries the __Host- prefix; plain HTTP is only used in development.
+    const csrf = getCookie('__Host-csrf_token') ?? getCookie('csrf_token')
     if (csrf) config.headers['X-CSRF-Token'] = csrf
   }
   return config
@@ -179,6 +180,7 @@ export const accountApi = {
   cancelEmailChange: () => api.delete('/account/pending-email'),
   logoutAll: () => cookieMutation('post', '/account/logout-all', undefined, { identity: true, clear: true }),
   sessions: () => api.get('/account/sessions'),
+  securityEvents: () => api.get('/account/security-events'),
   revokeSession: (id) => cookieMutation('delete', `/account/sessions/${encodeURIComponent(id)}`, undefined, { identity: true })
 }
 
@@ -193,6 +195,21 @@ export const budgetsApi = {
   create: (data) => api.post('/budgets', data),
   update: (id, data) => api.put(`/budgets/${encodeURIComponent(id)}`, data),
   remove: (id, version) => api.delete(`/budgets/${encodeURIComponent(id)}`, { params: { version } })
+}
+
+export const transactionsApi = {
+  list: (params, signal) => api.get('/transactions', { params, signal }),
+  categories: signal => api.get('/transactions/categories', { signal }),
+  create: data => api.post('/transactions', data),
+  update: (id, data) => api.put(`/transactions/${encodeURIComponent(id)}`, data),
+  remove: (id, version) => api.delete(`/transactions/${encodeURIComponent(id)}`, { params: { version } }),
+  importRows: items => api.post('/transactions/import', { items }, { timeout: 60_000 }),
+  exportCsv: params => api.get('/transactions/export', { params, responseType: 'blob', timeout: 60_000 })
+}
+
+export const reportsApi = {
+  month: (month, signal) => api.get('/reports/month', { params: { month }, signal }),
+  calendar: (month, signal) => api.get('/reports/calendar', { params: { month }, signal })
 }
 
 export const goalsApi = {
@@ -244,6 +261,8 @@ export const subscriptionsApi = {
   getRatesStatus: () => api.get('/subscriptions/rates/status'),
   getInsights: () => api.get('/subscriptions/insights'),
   duplicates: (params = {}, signal) => api.get('/subscriptions/duplicates', { params, signal }),
+  pay: (id, data) => api.post(`/subscriptions/${encodeURIComponent(id)}/payments`, data),
+  skip: (id, expectedNextBillingDate) => api.post(`/subscriptions/${encodeURIComponent(id)}/skip`, { expectedNextBillingDate }),
   setStatus: (id, isActive) => api.post(`/subscriptions/${encodeURIComponent(id)}/status`, { isActive }),
   exportCalendar: () => api.get('/subscriptions/calendar', { responseType: 'blob' }),
   exportCsv: (params = {}) => api.get('/subscriptions/export', { params, responseType: 'blob' }),

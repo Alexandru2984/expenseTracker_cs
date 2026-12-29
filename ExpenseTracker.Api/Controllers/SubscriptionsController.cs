@@ -290,9 +290,11 @@ public class SubscriptionsController : ControllerBase
             NextBillingDate = dto.NextBillingDate,
             Category = dto.Category?.Trim() ?? "",
             IsActive = dto.IsActive,
+            AutoRecord = dto.AutoRecord ?? false,
             UserId = userId
         };
 
+        if (AutoRecordTooLate(item)) return AutoRecordDate();
         dto.Details?.ApplyTo(item);
         _db.Subscriptions.Add(item);
         await _db.SaveChangesAsync();
@@ -318,14 +320,62 @@ public class SubscriptionsController : ControllerBase
         existing.Cost = dto.Cost;
         existing.Currency = dto.Currency.Trim().ToUpperInvariant();
         existing.BillingPeriod = dto.BillingPeriod;
+        if (existing.NextBillingDate != dto.NextBillingDate) existing.BillingDay = 0;
         existing.NextBillingDate = dto.NextBillingDate;
+        existing.AutoRecord = dto.AutoRecord ?? existing.AutoRecord;
         existing.Category = dto.Category?.Trim() ?? "";
         existing.IsActive = dto.IsActive;
         dto.Details?.ApplyTo(existing);
+        if (AutoRecordTooLate(existing)) return AutoRecordDate();
 
         await _db.SaveChangesAsync();
         return Ok(ToDto(existing));
     }
+
+    // Turning it on for an old date would invent payments for all the months in between.
+    private static bool AutoRecordTooLate(SubscriptionItem item) =>
+        item.AutoRecord && item.IsActive && item.NextBillingDate < DateOnly.FromDateTime(DateTime.UtcNow);
+    private BadRequestObjectResult AutoRecordDate() => BadRequest(new ProblemDetails
+        { Title = "Pentru înregistrarea automată a plăților, următoarea scadență trebuie să fie azi sau mai târziu." });
+
+    /// <summary>Records the payment for the current due date and moves the subscription to the next one.</summary>
+    [HttpPost("{id:guid}/payments"), EnableRateLimiting("writes")]
+    public async Task<IActionResult> Pay(Guid id, PaySubscriptionDto dto, CancellationToken ct)
+    {
+        var userId = GetUserId();
+        await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
+        await SubscriptionCapacity.LockAsync(_db, userId);
+        var item = await _db.Subscriptions.SingleOrDefaultAsync(s => s.Id == id && s.UserId == userId, ct);
+        if (item is null) return NotFound();
+        // A retry after a lost response must not pay the next period too.
+        if (await _db.Ledger.AsNoTracking().SingleOrDefaultAsync(e => e.UserId == userId && e.Id == dto.Id, ct) is { } saved)
+            return saved.SubscriptionId == id && saved.Amount == dto.Amount ? Ok(ToDto(item))
+                : Conflict(new ProblemDetails { Title = "Această plată a fost deja salvată cu alte date." });
+        if (item.NextBillingDate != dto.ExpectedNextBillingDate) return DueDateMoved();
+        if (await LedgerCapacity.RemainingAsync(_db, userId, ct) == 0)
+            return Conflict(new ProblemDetails { Title = $"Poți păstra maximum {LedgerCapacity.Maximum} de tranzacții." });
+        _db.Ledger.Add(SubscriptionPayments.Entry(item, dto.Id!.Value, dto.PaidOn!.Value, dto.Amount));
+        SubscriptionSchedule.Advance(item);
+        await _db.SaveChangesAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        return Ok(ToDto(item));
+    }
+
+    /// <summary>Moves the due date without recording a payment, to the first one that is not in the past.</summary>
+    [HttpPost("{id:guid}/skip"), EnableRateLimiting("writes")]
+    public async Task<IActionResult> Skip(Guid id, SkipSubscriptionDto dto, CancellationToken ct)
+    {
+        var userId = GetUserId();
+        var item = await _db.Subscriptions.SingleOrDefaultAsync(s => s.Id == id && s.UserId == userId, ct);
+        if (item is null) return NotFound();
+        if (item.NextBillingDate != dto.ExpectedNextBillingDate) return DueDateMoved();
+        SubscriptionSchedule.SkipTo(item, DateOnly.FromDateTime(DateTime.UtcNow));
+        await _db.SaveChangesAsync(ct);
+        return Ok(ToDto(item));
+    }
+
+    private ConflictObjectResult DueDateMoved() => Conflict(new ProblemDetails
+        { Title = "Scadența s-a schimbat între timp. Reîncarcă lista înainte de a continua." });
 
     // DELETE /api/subscriptions/{id}
     [HttpDelete("{id:guid}")]
@@ -347,7 +397,7 @@ public class SubscriptionsController : ControllerBase
         var userId = GetUserId();
         var items = await _db.Subscriptions.AsNoTracking().Where(s => s.UserId == userId).OrderBy(s => s.Id).Take(5001)
             .Select(s => new SubscriptionItem { Id = s.Id, Name = s.Name, Cost = s.Cost, Currency = s.Currency, BillingPeriod = s.BillingPeriod,
-                NextBillingDate = s.NextBillingDate, Category = s.Category, IsActive = s.IsActive, TrialEndsOn = s.TrialEndsOn }).ToListAsync(ct);
+                NextBillingDate = s.NextBillingDate, BillingDay = s.BillingDay, Category = s.Category, IsActive = s.IsActive, TrialEndsOn = s.TrialEndsOn }).ToListAsync(ct);
         if (items.Count > 5000) return StatusCode(413, new ProblemDetails { Title = "Analiza acceptă maximum 5000 de abonamente." });
         return Ok(SubscriptionInsights.Build(items, DateOnly.FromDateTime(DateTime.UtcNow)));
     }
@@ -381,6 +431,8 @@ public class SubscriptionsController : ControllerBase
         var item = await _db.Subscriptions.SingleOrDefaultAsync(s => s.Id == id && s.UserId == userId, ct);
         if (item is null) return NotFound();
         item.IsActive = dto.IsActive!.Value;
+        // The months of the pause were not paid, so automatic recording starts from the next due date.
+        if (AutoRecordTooLate(item)) SubscriptionSchedule.SkipTo(item, DateOnly.FromDateTime(DateTime.UtcNow));
         await _db.SaveChangesAsync(ct);
         return Ok(ToDto(item));
     }
@@ -451,6 +503,7 @@ public class SubscriptionsController : ControllerBase
         NextBillingDate = item.NextBillingDate,
         Category = item.Category,
         IsActive = item.IsActive,
+        AutoRecord = item.AutoRecord,
         Details = new() { Notes = item.Notes, ProviderUrl = item.ProviderUrl, TrialEndsOn = item.TrialEndsOn },
         CreatedAt = item.CreatedAt,
         UpdatedAt = item.UpdatedAt

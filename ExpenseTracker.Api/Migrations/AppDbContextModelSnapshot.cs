@@ -70,6 +70,77 @@ namespace ExpenseTracker.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ExpenseTracker.Api.Models.LedgerEntry", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("CategoryKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("SubscriptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("UserId", "Id");
+
+                    b.HasIndex("SubscriptionId");
+
+                    b.HasIndex("UserId", "OccurredOn");
+
+                    b.ToTable("Ledger", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Ledger_Amount", "\"Amount\" > 0 AND \"Amount\" <= 1000000");
+
+                            t.HasCheckConstraint("CK_Ledger_Currency", "\"Currency\" ~ '^[A-Z]{3}$'");
+                        });
+                });
+
             modelBuilder.Entity("ExpenseTracker.Api.Models.MfaLoginChallenge", b =>
                 {
                     b.Property<Guid>("Id")
@@ -324,12 +395,24 @@ namespace ExpenseTracker.Api.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasDefaultValue("");
+
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("RevokedAt")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("StartedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -413,11 +496,52 @@ namespace ExpenseTracker.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ExpenseTracker.Api.Models.SecurityEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Device")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurredAt");
+
+                    b.HasIndex("UserId", "OccurredAt");
+
+                    b.ToTable("SecurityEvents");
+                });
+
             modelBuilder.Entity("ExpenseTracker.Api.Models.SubscriptionItem", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("AutoRecord")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("BillingDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("BillingPeriod")
                         .IsConcurrencyToken()
@@ -482,6 +606,9 @@ namespace ExpenseTracker.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("NextBillingDate")
+                        .HasFilter("\"AutoRecord\" AND \"IsActive\"");
+
                     b.HasIndex("UserId");
 
                     b.HasIndex("UserId", "ImportSourceId")
@@ -489,6 +616,8 @@ namespace ExpenseTracker.Api.Migrations
 
                     b.ToTable("Subscriptions", t =>
                         {
+                            t.HasCheckConstraint("CK_Subscriptions_BillingDay", "\"BillingDay\" BETWEEN 0 AND 31");
+
                             t.HasCheckConstraint("CK_Subscriptions_TrialBillingDate", "\"TrialEndsOn\" IS NULL OR \"NextBillingDate\" >= \"TrialEndsOn\"");
                         });
                 });
@@ -697,6 +826,24 @@ namespace ExpenseTracker.Api.Migrations
                     b.Navigation("Goal");
                 });
 
+            modelBuilder.Entity("ExpenseTracker.Api.Models.LedgerEntry", b =>
+                {
+                    b.HasOne("ExpenseTracker.Api.Models.SubscriptionItem", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ExpenseTracker.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Subscription");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("ExpenseTracker.Api.Models.MfaLoginChallenge", b =>
                 {
                     b.HasOne("ExpenseTracker.Api.Models.User", "User")
@@ -764,6 +911,17 @@ namespace ExpenseTracker.Api.Migrations
                 });
 
             modelBuilder.Entity("ExpenseTracker.Api.Models.SavingsGoal", b =>
+                {
+                    b.HasOne("ExpenseTracker.Api.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ExpenseTracker.Api.Models.SecurityEvent", b =>
                 {
                     b.HasOne("ExpenseTracker.Api.Models.User", "User")
                         .WithMany()

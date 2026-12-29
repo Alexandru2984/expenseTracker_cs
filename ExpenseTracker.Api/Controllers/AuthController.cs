@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,9 +24,12 @@ public class AuthController : ControllerBase
     private readonly ILogger<AuthController> _logger;
     private readonly MfaService _mfa;
     private readonly AccountEmailQueue _emails;
+    private readonly BrowserSessions _sessions;
+    private readonly SecurityLog _log;
     private static readonly string DummyPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"));
 
-    public AuthController(AppDbContext db, AuthTokenService tokens, VerificationService verification, IConfiguration config, ILogger<AuthController> logger, MfaService mfa, AccountEmailQueue emails)
+    public AuthController(AppDbContext db, AuthTokenService tokens, VerificationService verification, IConfiguration config, ILogger<AuthController> logger, MfaService mfa, AccountEmailQueue emails,
+        BrowserSessions sessions, SecurityLog log)
     {
         _db = db;
         _tokens = tokens;
@@ -36,6 +38,8 @@ public class AuthController : ControllerBase
         _logger = logger;
         _mfa = mfa;
         _emails = emails;
+        _sessions = sessions;
+        _log = log;
     }
 
     // POST /api/auth/register — creates an UNVERIFIED account and emails a code.
@@ -49,12 +53,8 @@ public class AuthController : ControllerBase
                 Detail = "Crearea de conturi noi este momentan dezactivată."
             });
 
-        if (Encoding.UTF8.GetByteCount(dto.Password) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
+        if (PasswordStrength.Problem(dto.Password, dto.Username) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
         var trimmedUsername = dto.Username.Trim();
         var email = dto.Email.Trim().ToLowerInvariant();
@@ -131,7 +131,7 @@ public class AuthController : ControllerBase
         }
         if (!PasswordRules.Verify(dto.Password, user.PasswordHash))
         {
-            LoginProtection.Fail(user, now);
+            RecordFailedSignIn(user, now);
             await _db.SaveChangesAsync();
             if (transaction is not null) await transaction.CommitAsync();
             if (LoginProtection.IsBlocked(user, now))
@@ -166,10 +166,9 @@ public class AuthController : ControllerBase
             return Accepted(challenge);
         }
         LoginProtection.Reset(user);
-        await _db.SaveChangesAsync();
-        var session = await CreateSessionAsync(user);
+        var completeSignIn = await SignInAsync(user);
         if (transaction is not null) await transaction.CommitAsync();
-        WriteSession(session);
+        completeSignIn();
         return Ok(new UserResponseDto { Username = user.Username, AccountContext = _tokens.AccountContext(user.Id) });
     }
 
@@ -194,15 +193,15 @@ public class AuthController : ControllerBase
         if(!valid)
         {
             challenge.Attempts++;if(challenge.Attempts>=5)challenge.ConsumedAt=now;
-            LoginProtection.Fail(user,now);await _db.SaveChangesAsync(ct);
+            RecordFailedSignIn(user,now);await _db.SaveChangesAsync(ct);
             if(transaction is not null)await transaction.CommitAsync(ct);
             if(challenge.Attempts>=5)return Unauthorized(MfaRestart());
             return Unauthorized(new ProblemDetails {Title="Cod MFA incorect, expirat sau deja folosit. Încearcă un cod nou ori un cod de rezervă."});
         }
         challenge.ConsumedAt=now;LoginProtection.Reset(user);
-        var session=await CreateSessionAsync(user);
+        var completeSignIn=await SignInAsync(user);
         if(transaction is not null)await transaction.CommitAsync(ct);
-        WriteSession(session);
+        completeSignIn();
         return Ok(new UserResponseDto {Username=user.Username,AccountContext=_tokens.AccountContext(user.Id)});
     }
 
@@ -269,12 +268,9 @@ public class AuthController : ControllerBase
     [HttpPost("reset-password")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
     {
-        if (Encoding.UTF8.GetByteCount(dto.NewPassword) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
+        // The username is not known to the caller here, so only the address is compared.
+        if (PasswordStrength.Problem(dto.NewPassword, dto.Email.Split('@')[0]) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
         var email = dto.Email.Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
@@ -298,8 +294,10 @@ public class AuthController : ControllerBase
             .ToListAsync();
         foreach (var t in tokens) { t.RevokedAt ??= DateTime.UtcNow; t.WasRotated = false; }
 
+        var alert = _log.Record(user, SecurityEventKind.PasswordReset, HttpContext);
         await _db.SaveChangesAsync();
         if (transaction is not null) await transaction.CommitAsync();
+        alert();
         return Ok(new { message = "Parola a fost resetată. Te poți autentifica acum." });
     }
 
@@ -310,7 +308,7 @@ public class AuthController : ControllerBase
     {
         if (User.Identity?.IsAuthenticated == true && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentUser)
             && !_tokens.MatchesAccountContext(Request, currentUser)) return Conflict(BrowserAccountContext.Changed());
-        var raw = Request.Cookies[AuthTokenService.RefreshCookie];
+        var raw = Request.Cookies[AuthTokenService.CookieName(AuthTokenService.RefreshCookie, Request.IsHttps)];
         if (string.IsNullOrEmpty(raw))
             return Unauthorized();
 
@@ -354,9 +352,9 @@ public class AuthController : ControllerBase
             }
             stored.RevokedAt = DateTime.UtcNow;
             stored.WasRotated = true;
-            var session = await CreateSessionAsync(stored.User);
+            var writeCookies = await _sessions.CreateAsync(stored.User, HttpContext, replaced: stored);
             if (transaction is not null) await transaction.CommitAsync();
-            WriteSession(session);
+            writeCookies();
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -373,7 +371,7 @@ public class AuthController : ControllerBase
     {
         if (User.Identity?.IsAuthenticated == true && Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var currentUser)
             && !_tokens.MatchesAccountContext(Request, currentUser)) return Conflict(BrowserAccountContext.Changed());
-        var raw = Request.Cookies[AuthTokenService.RefreshCookie];
+        var raw = Request.Cookies[AuthTokenService.CookieName(AuthTokenService.RefreshCookie, Request.IsHttps)];
         if (!string.IsNullOrEmpty(raw))
         {
             var hash = AuthTokenService.Hash(raw);
@@ -417,32 +415,28 @@ public class AuthController : ControllerBase
         Detail = "Date incorecte sau prea multe încercări. Verifică datele ori reîncearcă mai târziu."
     };
 
-    // Creates+persists a rotating refresh token, writes both auth cookies.
     private async Task IssueSessionAsync(User user)
     {
         await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync() : null;
         await _verification.LockAccountAsync(user);
-        var session = await CreateSessionAsync(user);
+        var completeSignIn = await SignInAsync(user);
         if (transaction is not null) await transaction.CommitAsync();
-        WriteSession(session);
+        completeSignIn();
     }
 
-    private async Task<(string access, DateTime accessExpires, string refresh, DateTime refreshExpires)> CreateSessionAsync(User user)
+    // Saves the session and the event. The returned action writes the cookies and sends the alert, after the commit.
+    private async Task<Action> SignInAsync(User user)
     {
-        var (rawRefresh, refreshHash, refreshExpires) = _tokens.CreateRefreshToken();
-
-        var session = new RefreshToken
-        {
-            UserId = user.Id,
-            TokenHash = refreshHash,
-            ExpiresAt = refreshExpires
-        };
-        _db.RefreshTokens.Add(session);
-        await _db.SaveChangesAsync();
-        var (accessToken, accessExpires) = _tokens.CreateAccessToken(user, session.Id);
-
-        return (accessToken, accessExpires, rawRefresh, refreshExpires);
+        var recorded = await _log.RecordSignInAsync(user, HttpContext);
+        var writeCookies = await _sessions.CreateAsync(user, HttpContext);
+        return () => { writeCookies(); recorded(); };
     }
-    private void WriteSession((string access, DateTime accessExpires, string refresh, DateTime refreshExpires) session) =>
-        _tokens.WriteAuthCookies(Response, Request.IsHttps, session.access, session.accessExpires, session.refresh, session.refreshExpires);
+
+    // The event marks the start of a series of failures, so an attack cannot fill the owner's list.
+    private void RecordFailedSignIn(User user, DateTime now)
+    {
+        var before = user.LoginFailureCount;
+        LoginProtection.Fail(user, now);
+        if (before == 4 && user.LoginFailureCount == 5) _log.Record(user, SecurityEventKind.SignInBlocked, HttpContext);
+    }
 }

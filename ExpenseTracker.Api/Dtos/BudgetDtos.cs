@@ -26,5 +26,10 @@ public class UpdateBudgetDto : CreateBudgetDto
     public Guid? Version { get; set; }
 }
 
+/// <summary>
+/// MonthlyPlanned and the fields derived from it describe active subscriptions only. SpentThisMonth is what
+/// the ledger recorded this month and DueThisMonth what subscriptions still have to charge in it.
+/// </summary>
 public sealed record BudgetResponseDto(Guid Id, string Currency, string Category, decimal MonthlyLimit,
-    decimal MonthlyPlanned, decimal Remaining, decimal UsagePercent, bool IsOverBudget, Guid Version, DateTime UpdatedAt);
+    decimal MonthlyPlanned, decimal Remaining, decimal UsagePercent, bool IsOverBudget, Guid Version, DateTime UpdatedAt,
+    decimal SpentThisMonth, decimal DueThisMonth);

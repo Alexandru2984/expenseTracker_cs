@@ -28,6 +28,8 @@ public class CreateSubscriptionDto : IValidatableObject
     public string Category { get; set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
+    /// <summary>Absent for clients that do not know it; an update then keeps the stored value.</summary>
+    public bool? AutoRecord { get; set; }
     public SubscriptionDetailsDto? Details { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
@@ -99,6 +101,7 @@ public class SubscriptionResponseDto
     public DateOnly NextBillingDate { get; set; }
     public string Category { get; set; } = string.Empty;
     public bool IsActive { get; set; }
+    public bool AutoRecord { get; set; }
     public SubscriptionDetailsDto Details { get; set; } = new();
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

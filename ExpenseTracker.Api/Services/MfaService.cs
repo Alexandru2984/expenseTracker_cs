@@ -63,12 +63,4 @@ public sealed class MfaService(AppDbContext db, MfaSecrets secrets, AuthTokenSer
         var challenges = await db.MfaLoginChallenges.Where(c => c.UserId == user.Id && c.ConsumedAt == null).ToListAsync(ct);
         foreach (var challenge in challenges) challenge.ConsumedAt = Now;
     }
-    public async Task<Action> NewSession(User user, HttpResponse response, bool secure, CancellationToken ct)
-    {
-        var (raw, hash, expires) = tokens.CreateRefreshToken();
-        var session = new RefreshToken { UserId = user.Id, TokenHash = hash, ExpiresAt = expires };
-        db.RefreshTokens.Add(session); await db.SaveChangesAsync(ct);
-        var (access, accessExpiry) = tokens.CreateAccessToken(user, session.Id);
-        return () => tokens.WriteAuthCookies(response,secure,access,accessExpiry,raw,expires);
-    }
 }

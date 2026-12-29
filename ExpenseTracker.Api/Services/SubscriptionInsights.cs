@@ -25,13 +25,13 @@ public static class SubscriptionInsights
     {
         if (!Enum.IsDefined(item.BillingPeriod) || item.NextBillingDate == default || item.NextBillingDate >= until)
             yield break;
-        var step = item.BillingPeriod == BillingPeriod.Yearly ? 12 : 1;
+        var step = SubscriptionSchedule.StepMonths(item.BillingPeriod);
         var elapsed = (from.Year - item.NextBillingDate.Year) * 12 + from.Month - item.NextBillingDate.Month;
         var index = Math.Max(0, elapsed / step);
         while (true)
         {
             DateOnly date;
-            try { date = item.NextBillingDate.AddMonths(index * step); }
+            try { date = SubscriptionSchedule.After(item, index); }
             catch (ArgumentOutOfRangeException) { yield break; }
             if (date >= until) yield break;
             if (date >= from) yield return date;

@@ -20,6 +20,12 @@ public class RefreshToken
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>When the person signed in. Kept through rotations, which bounds the session's lifetime.</summary>
+    public DateTime StartedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Browser and system for the owner's session list, see DeviceLabel. Empty for Finance tokens.</summary>
+    public string Device { get; set; } = "";
+
     public DateTime? RevokedAt { get; set; }
 
     public bool WasRotated { get; set; }

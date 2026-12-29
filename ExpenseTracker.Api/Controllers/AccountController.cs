@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -20,12 +19,19 @@ public class AccountController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AuthTokenService _tokens;
     private readonly VerificationService _verification;
+    private readonly AccountProof _proof;
+    private readonly BrowserSessions _sessions;
+    private readonly SecurityLog _log;
 
-    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification)
+    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification, AccountProof proof,
+        BrowserSessions sessions, SecurityLog log)
     {
         _db = db;
         _tokens = tokens;
         _verification = verification;
+        _proof = proof;
+        _sessions = sessions;
+        _log = log;
     }
 
     private Guid GetUserId() =>
@@ -40,7 +46,7 @@ public class AccountController : ControllerBase
         var sessions = await _db.RefreshTokens.AsNoTracking()
             .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > now && !t.TokenHash.StartsWith("finance:"))
             .OrderByDescending(t => t.CreatedAt)
-            .Select(t => new { t.Id, t.CreatedAt, t.ExpiresAt, isCurrent = t.Id == currentId }).Take(100).ToListAsync(ct);
+            .Select(t => new { t.Id, t.CreatedAt, t.StartedAt, t.Device, t.ExpiresAt, isCurrent = t.Id == currentId }).Take(100).ToListAsync(ct);
         return Ok(sessions);
     }
 
@@ -74,6 +80,7 @@ public class AccountController : ControllerBase
             Username = user.Username,
             Email = user.Email,
             EmailVerified = user.EmailVerified,
+            MfaEnabled = user.MfaEnabled,
             PendingEmail = user.PendingEmail,
             PendingEmailExpiresAt = pendingExpiry,
             EmailRetryAfterSeconds = await _verification.RetryAfterAsync(user, VerificationPurpose.EmailChange, now),
@@ -84,37 +91,28 @@ public class AccountController : ControllerBase
     // POST /api/account/change-password
     [HttpPost("change-password")]
     [EnableRateLimiting("auth")]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
     {
-        if (Encoding.UTF8.GetByteCount(dto.NewPassword) > 72)
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă invalidă.",
-                Detail = "Parola depășește limita de 72 de octeți UTF-8."
-            });
-
         var user = await _db.Users.FindAsync(GetUserId());
         if (user is null) return Unauthorized();
+        if (PasswordStrength.Problem(dto.NewPassword, user.Username) is { } weakness)
+            return BadRequest(new ProblemDetails { Title = "Alege altă parolă.", Detail = weakness });
 
-        if (!PasswordRules.Verify(dto.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă greșită.",
-                Detail = "Parola curentă este incorectă."
-            });
-
-        await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync() : null;
+        await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
         await _verification.LockAccountAsync(user);
+        if (await _proof.FailureAsync(user, dto.CurrentPassword, dto.Code, transaction, ct) is { } failure) return failure;
         user.PasswordHash = PasswordRules.Hash(dto.NewPassword, user.MfaEnabled);
         LoginProtection.Reset(user);
         await _verification.InvalidateAllAsync(user.Id);
 
         // Invalidate every existing session, then re-issue one for this device.
         await RevokeAllSessionsAsync(user.Id);
-        await _db.SaveChangesAsync();
-        var session = await CreateSessionAsync(user);
-        if (transaction is not null) await transaction.CommitAsync();
-        WriteSession(session);
+        var alert = _log.Record(user, SecurityEventKind.PasswordChanged, HttpContext);
+        await _db.SaveChangesAsync(ct);
+        var writeCookies = await _sessions.CreateAsync(user, HttpContext, ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
+        writeCookies();
+        alert();
 
         return Ok(new { message = "Parola a fost schimbată. Celelalte sesiuni au fost deconectate." });
     }
@@ -122,27 +120,37 @@ public class AccountController : ControllerBase
     // Request a change without replacing the current verified inbox or sessions.
     [HttpPost("change-email")]
     [EnableRateLimiting("auth")]
-    public async Task<IActionResult> ChangeEmail([FromBody] ChangeEmailDto dto)
+    public async Task<IActionResult> ChangeEmail([FromBody] ChangeEmailDto dto, CancellationToken ct)
     {
         var user = await _db.Users.FindAsync(GetUserId());
         if (user is null) return Unauthorized();
 
         var email = dto.Email.Trim().ToLowerInvariant();
-        if (!PasswordRules.Verify(dto.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails { Title = "Parola curentă este incorectă." });
+        await using (var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null)
+        {
+            await _verification.LockAccountAsync(user);
+            // Checked before the proof, so a request that is too early does not use up an MFA code.
+            var wait = await _verification.RetryAfterAsync(user, VerificationPurpose.EmailChange, DateTime.UtcNow);
+            if (wait > 0) return TooEarly(wait);
+            if (await _proof.FailureAsync(user, dto.CurrentPassword, dto.Code, transaction, ct) is { } failure) return failure;
+            await _db.SaveChangesAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+        }
         if (email == user.Email)
             return BadRequest(new ProblemDetails { Title = "Introdu o adresă de email diferită." });
 
         // An address in use gets a notice instead of a code; the answer here is the same.
         var issued = await _verification.IssueAsync(user, VerificationPurpose.EmailChange, email);
-        if (!issued.Sent)
-        {
-            Response.Headers.RetryAfter = issued.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return StatusCode(429, new ProblemDetails { Status = 429, Title = "Așteaptă înainte de a cere alt cod.",
-                Detail = $"Poți cere un nou cod peste {issued.RetryAfterSeconds} secunde." });
-        }
+        if (!issued.Sent) return TooEarly(issued.RetryAfterSeconds);
         return Ok(new { message = "Cod trimis la noua adresă. Adresa curentă rămâne valabilă până la confirmare.",
             pendingEmail = user.PendingEmail, expiresAt = issued.ExpiresAt, retryAfterSeconds = issued.RetryAfterSeconds });
+    }
+
+    private ObjectResult TooEarly(int seconds)
+    {
+        Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return StatusCode(429, new ProblemDetails { Status = 429, Title = "Așteaptă înainte de a cere alt cod.",
+            Detail = $"Poți cere un nou cod peste {seconds} secunde." });
     }
 
     [HttpPost("confirm-email-change"), EnableRateLimiting("auth")]
@@ -165,6 +173,7 @@ public class AccountController : ControllerBase
             if (transaction is not null) await transaction.CommitAsync();
             return Conflict(new ProblemDetails { Title = "Adresa a fost ocupată între timp. Alege alta." });
         }
+        var previousEmail = user.EmailVerified ? user.Email : null;
         user.Email = user.PendingEmail;
         user.EmailVerified = true;
         await NotificationContent.DisableForEmailChange(_db, user.Id);
@@ -172,10 +181,13 @@ public class AccountController : ControllerBase
         await RevokeAllSessionsAsync(user.Id);
         try
         {
+            // The previous address gets the alert: only its owner can tell whether this was a takeover.
+            var alert = _log.Record(user, SecurityEventKind.EmailChanged, HttpContext, previousEmail);
             await _db.SaveChangesAsync();
-            var session = await CreateSessionAsync(user);
+            var writeCookies = await _sessions.CreateAsync(user, HttpContext);
             if (transaction is not null) await transaction.CommitAsync();
-            WriteSession(session);
+            writeCookies();
+            alert();
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Users_Email" })
         {
@@ -201,8 +213,18 @@ public class AccountController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>The newest security events of the account, at most 50.</summary>
+    [HttpGet("security-events")]
+    public async Task<IActionResult> SecurityEvents(CancellationToken ct)
+    {
+        var userId = GetUserId();
+        return Ok(await _db.SecurityEvents.AsNoTracking().Where(e => e.UserId == userId)
+            .OrderByDescending(e => e.OccurredAt).ThenBy(e => e.Id).Take(50)
+            .Select(e => new { e.Id, e.Kind, e.Device, e.OccurredAt }).ToListAsync(ct));
+    }
+
     // POST /api/account/logout-all — revokes every session for the user
-    [HttpPost("logout-all")]
+    [HttpPost("logout-all"), EnableRateLimiting("writes")]
     public async Task<IActionResult> LogoutAll()
     {
         var user = await _db.Users.FindAsync(GetUserId());
@@ -210,6 +232,7 @@ public class AccountController : ControllerBase
         await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync() : null;
         await _verification.LockAccountAsync(user);
         await RevokeAllSessionsAsync(user.Id);
+        _log.Record(user, SecurityEventKind.SignedOutEverywhere, HttpContext);
         await _db.SaveChangesAsync();
         if (transaction is not null) await transaction.CommitAsync();
         _tokens.ClearAuthCookies(Response, Request.IsHttps);
@@ -223,24 +246,4 @@ public class AccountController : ControllerBase
             .ToListAsync();
         foreach (var t in tokens) { t.RevokedAt ??= DateTime.UtcNow; t.WasRotated = false; }
     }
-
-    private async Task<(string access, DateTime accessExpires, string refresh, DateTime refreshExpires)> CreateSessionAsync(User user)
-    {
-        var (rawRefresh, refreshHash, refreshExpires) = _tokens.CreateRefreshToken();
-
-        var session = new RefreshToken
-        {
-            UserId = user.Id,
-            TokenHash = refreshHash,
-            ExpiresAt = refreshExpires
-        };
-        _db.RefreshTokens.Add(session);
-        await _db.SaveChangesAsync();
-        var (accessToken, accessExpires) = _tokens.CreateAccessToken(user, session.Id);
-
-        return (accessToken, accessExpires, rawRefresh, refreshExpires);
-    }
-
-    private void WriteSession((string access, DateTime accessExpires, string refresh, DateTime refreshExpires) session) =>
-        _tokens.WriteAuthCookies(Response, Request.IsHttps, session.access, session.accessExpires, session.refresh, session.refreshExpires);
 }

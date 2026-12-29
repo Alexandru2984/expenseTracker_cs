@@ -84,7 +84,11 @@ try
     builder.Services.AddScoped<NotificationEngine>();
     builder.Services.AddSingleton<MfaSecrets>();
     builder.Services.AddScoped<MfaService>();
+    builder.Services.AddScoped<AccountProof>();
+    builder.Services.AddScoped<BrowserSessions>();
+    builder.Services.AddScoped<SecurityLog>();
     builder.Services.AddScoped<AccountArchive>();
+    builder.Services.AddScoped<SubscriptionPayments>();
 
     // Background housekeeping (skipped under the in-memory test provider, which
     // doesn't support the bulk ExecuteDelete used by the cleanup).
@@ -92,6 +96,7 @@ try
     {
         builder.Services.AddHostedService<TokenCleanupService>();
         builder.Services.AddHostedService<NotificationWorker>();
+        builder.Services.AddHostedService<SubscriptionPaymentWorker>();
     }
 
     builder.Services.AddControllers()
@@ -136,7 +141,7 @@ try
                 {
                     if (string.IsNullOrEmpty(context.Token))
                     {
-                        var cookie = context.Request.Cookies[AuthTokenService.AccessCookie];
+                        var cookie = context.Request.Cookies[AuthTokenService.CookieName(AuthTokenService.AccessCookie, context.Request.IsHttps)];
                         if (!string.IsNullOrEmpty(cookie))
                             context.Token = cookie;
                     }
@@ -179,52 +184,40 @@ try
         });
     });
 
-    // ── Rate limiting (keyed on the real client IP, see ClientIp) ─────────────
+    // ── Rate limiting ─────────────────────────────────────────────────────────
     // Limits are effectively disabled under the "Testing" environment so the
     // integration suite doesn't trip the fixed window across tests.
     var isTesting = builder.Environment.IsEnvironment("Testing");
-    int Permit(int normal) => isTesting ? 1_000_000 : normal;
+    FixedWindowRateLimiterOptions PerMinute(int permits) => new()
+    {
+        PermitLimit = isTesting ? 1_000_000 : permits,
+        Window = TimeSpan.FromMinutes(1),
+        QueueLimit = 0
+    };
 
     builder.Services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-        // Global policy: 100 req/min per IP
-        options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Permit(100),
-                Window = TimeSpan.FromMinutes(1),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            }));
+        // Signed-in people get their own budget, so a household or an office behind one address does not
+        // share it. The address still has a ceiling, whatever number of accounts it uses.
+        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+                RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => PerMinute(1000))),
+            PartitionedRateLimiter.Create<HttpContext, string>(ctx => ClientIp.AccountPartition(ctx) is { } account
+                ? RateLimitPartition.GetFixedWindowLimiter(account, _ => PerMinute(300))
+                : RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => PerMinute(100))));
 
-        // Stricter policy for writes: 20 req/min per IP
         options.AddPolicy("writes", ctx =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Permit(20),
-                Window = TimeSpan.FromMinutes(1),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            }));
+            RateLimitPartition.GetFixedWindowLimiter(ClientIp.AccountPartition(ctx) ?? ClientIp.Partition(ctx), _ => PerMinute(60)));
 
-        // Strict policy for auth endpoints (brute-force / credential stuffing): 10 req/min per IP
         // Identity reads synchronize tabs without consuming the password/OTP bucket.
         options.AddPolicy("auth-status", ctx =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Permit(60), Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-            }));
+            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => PerMinute(60)));
 
+        // Anything that checks a password or a code (brute force, credential stuffing) stays per address.
         options.AddPolicy("auth", ctx =>
-            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Permit(10),
-                Window = TimeSpan.FromMinutes(1),
-                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                QueueLimit = 0
-            }));
+            RateLimitPartition.GetFixedWindowLimiter(ClientIp.Partition(ctx), _ => PerMinute(10)));
     });
 
     // ── Health checks ─────────────────────────────────────────────────────────
@@ -316,9 +309,9 @@ try
         await next();
     });
 
-    app.UseRateLimiter();
-
+    // The limiter needs the verified account; an unverified cookie never picks the partition.
     app.UseAuthentication();
+    app.UseRateLimiter();
     app.UseAuthorization();
 
     // Cookies are shared between tabs. Bind SPA requests to the account whose
@@ -344,7 +337,8 @@ try
     // any request that lacks one, so the SPA always has a token to send.
     app.Use(async (ctx, next) =>
     {
-        var cookieToken = ctx.Request.Cookies[AuthTokenService.CsrfCookie];
+        var csrfCookie = AuthTokenService.CookieName(AuthTokenService.CsrfCookie, ctx.Request.IsHttps);
+        var cookieToken = ctx.Request.Cookies[csrfCookie];
         var isApi = ctx.Request.Path.StartsWithSegments("/api");
         // /api/auth (login/register/refresh/logout) is exempt: those flows don't
         // act on a pre-existing authenticated cookie session and are already
@@ -375,7 +369,7 @@ try
 
         if (string.IsNullOrEmpty(cookieToken))
         {
-            ctx.Response.Cookies.Append(AuthTokenService.CsrfCookie, AuthTokenService.CreateCsrfToken(),
+            ctx.Response.Cookies.Append(csrfCookie, AuthTokenService.CreateCsrfToken(),
                 new CookieOptions
                 {
                     HttpOnly = false, // readable so the SPA can echo it in the header

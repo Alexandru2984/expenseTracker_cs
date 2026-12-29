@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using ExpenseTracker.Api.Data;
 using ExpenseTracker.Api.Dtos;
 using ExpenseTracker.Api.Infrastructure;
@@ -15,7 +14,7 @@ namespace ExpenseTracker.Api.Controllers;
 
 [ApiController,Authorize,Route("api/account/data")]
 public sealed class AccountDataController(AppDbContext db,AuthTokenService tokens,VerificationService verification,
-    MfaService mfa,AccountArchive archive,TimeProvider clock,ILogger<AccountDataController> logger):ControllerBase
+    AccountProof proof,AccountArchive archive,TimeProvider clock,ILogger<AccountDataController> logger):ControllerBase
 {
     private Guid UserId=>Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)?id:Guid.Empty;
     private Guid SessionId=>Guid.TryParse(User.FindFirstValue("session_id"),out var id)?id:Guid.Empty;
@@ -39,21 +38,6 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         try{await verification.LockAccountAsync(user);return user;}
         catch(DbUpdateConcurrencyException){return null;}
     }
-    private async Task<IActionResult?> Proof(User user,AccountDataProofDto request,IDbContextTransaction? tx,CancellationToken ct)
-    {
-        if(LoginProtection.IsBlocked(user,Now))return BadRequest(new ProblemDetails{Title="Parolă sau cod incorect. Așteaptă înainte de a reîncerca."});
-        var valid=PasswordRules.Verify(request.CurrentPassword,user.PasswordHash);
-        try{if(valid&&user.MfaEnabled)valid=await mfa.Proof(user,request.Code??"",ct);}
-        catch(Exception ex)when(ex is CryptographicException or FormatException)
-        {return StatusCode(503,new ProblemDetails{Title="Autentificatorul este indisponibil. Poți folosi un cod de recuperare MFA."});}
-        if(!valid)
-        {
-            LoginProtection.Fail(user,Now);await db.SaveChangesAsync(ct);
-            if(tx is not null)await tx.CommitAsync(ct);
-            return BadRequest(new ProblemDetails{Title="Parolă sau cod MFA incorect, expirat ori deja folosit."});
-        }
-        LoginProtection.Reset(user);return null;
-    }
 
     [HttpGet]
     public async Task<IActionResult> Summary(CancellationToken ct)
@@ -63,6 +47,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         return Ok(new {user.Username,mfaEnabled=user.MfaEnabled,exportRetryAfterSeconds=Retry(user,Now),archiveMaxBytes=ArchiveBuffer.MaximumBytes,
             subscriptions=await db.Subscriptions.CountAsync(s=>s.UserId==UserId,ct),
             priceChanges=await db.SubscriptionPriceChanges.CountAsync(p=>p.Subscription.UserId==UserId,ct),
+            transactions=await db.Ledger.CountAsync(e=>e.UserId==UserId,ct),
             budgets=await db.Budgets.CountAsync(b=>b.UserId==UserId,ct),
             goals=await db.SavingsGoals.CountAsync(g=>g.UserId==UserId,ct),
             contributions=await db.GoalContributions.CountAsync(c=>c.Goal.UserId==UserId,ct),
@@ -86,7 +71,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
                 var retry=Retry(user,Now);
                 if(retry>0){Response.Headers.RetryAfter=retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     return StatusCode(429,new ProblemDetails{Title="Poți cere o arhivă nouă o dată pe minut."});}
-                var failure=await Proof(user,request,tx,ct);if(failure is not null)return failure;
+                var failure=await proof.FailureAsync(user,request.CurrentPassword,request.Code,tx,ct);if(failure is not null)return failure;
                 user.DataExportRequestedAt=Now;credentialStamp=tokens.CredentialStamp(user);await db.SaveChangesAsync(ct);
                 if(tx is not null)await tx.CommitAsync(ct);
             }
@@ -110,7 +95,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         if(!await SessionActive(ct))return Unauthorized();
         if(!string.Equals(request.ConfirmationUsername,user.Username,StringComparison.Ordinal))
             return BadRequest(new ProblemDetails{Title="Scrie exact numele contului pentru a confirma ștergerea."});
-        var failure=await Proof(user,request,tx,ct);if(failure is not null)return failure;
+        var failure=await proof.FailureAsync(user,request.CurrentPassword,request.Code,tx,ct);if(failure is not null)return failure;
         var deletedAt=Now;
         // In-memory EF has no database FK engine. Production deletion is a single
         // Users DELETE and PostgreSQL cascades all owned rows in this transaction.
@@ -126,6 +111,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
     {
         await db.Subscriptions.Where(s=>s.UserId==UserId).LoadAsync(ct);
         await db.SubscriptionPriceChanges.Where(p=>p.Subscription.UserId==UserId).LoadAsync(ct);
+        await db.Ledger.Where(e=>e.UserId==UserId).LoadAsync(ct);
         await db.SavingsGoals.Where(g=>g.UserId==UserId).LoadAsync(ct);
         await db.GoalContributions.Where(c=>c.Goal.UserId==UserId).LoadAsync(ct);
         await db.Budgets.Where(b=>b.UserId==UserId).LoadAsync(ct);
@@ -135,5 +121,6 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         await db.MfaLoginChallenges.Where(c=>c.UserId==UserId).LoadAsync(ct);
         await db.NotificationPreferences.Where(p=>p.UserId==UserId).LoadAsync(ct);
         await db.NotificationOutbox.Where(n=>n.UserId==UserId).LoadAsync(ct);
+        await db.SecurityEvents.Where(e=>e.UserId==UserId).LoadAsync(ct);
     }
 }

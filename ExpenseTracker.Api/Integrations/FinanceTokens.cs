@@ -40,6 +40,9 @@ public sealed class CreateFinanceTokenRequest
 {
     [Required, StringLength(128, MinimumLength = 1)]
     public string CurrentPassword { get; set; } = "";
+    /// <summary>Required when MFA is enabled.</summary>
+    [StringLength(30)]
+    public string? Code { get; set; }
     [Range(1, 90)]
     public int ValidDays { get; set; } = 30;
 }

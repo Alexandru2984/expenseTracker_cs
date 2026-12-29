@@ -293,7 +293,9 @@ public class MfaTests(TestApiFactory factory)
     public async Task Backup_verifier_accepts_the_correct_key_and_rejects_a_wrong_key_without_printing_secrets()
     {
         using var app=App();var (owner,_)=await Account(app);await Enable(owner);
-        using var scope=app.Services.CreateScope();var connection=scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.GetConnectionString();
+        using var scope=app.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();var connection=db.Database.GetConnectionString();
+        // Other classes share this database and enable MFA without a secret, which the verifier rightly refuses.
+        await db.Users.Where(u=>u.MfaEnabled&&u.MfaSecret==null).ExecuteDeleteAsync();
         IConfiguration Config(string key)=>new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
             {"ConnectionStrings:DefaultConnection",connection},{"Mfa:EncryptionKey",key}}).Build();
         Assert.Equal(0,await MfaBackupProbe.Run(Config(TestKey)));

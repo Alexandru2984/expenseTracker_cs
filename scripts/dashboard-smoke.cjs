@@ -2,6 +2,7 @@
 // Browser behavior uses a synthetic API; backend/ownership is verified separately.
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const notificationFixture = require('./notification-fixture.cjs');
+const { open, signOut, details } = require('./ui-navigation.cjs');
 const deps = path.resolve(__dirname, '../expense-tracker-ui');
 const { chromium } = require(require.resolve('playwright', { paths: [deps] }));
 const AxeBuilder = require(require.resolve('@axe-core/playwright', { paths: [deps] })).default;
@@ -55,7 +56,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
     else if (url.pathname === '/api/auth/logout') { status = 204; data = null; }
     else if (url.pathname === '/api/budgets') {
      if (request.method() === 'POST') { budgets = [{ id: 'budget-fixture', ...request.postDataJSON(), version: budgetVersion(), updatedAt: new Date().toISOString() }]; data = { id: budgets[0].id, version: budgets[0].version }; status = 201; }
-     else data = budgets.map(b => { const monthlyPlanned = active.filter(s => s.currency === b.currency && (!b.category || s.category === b.category)).reduce((sum, s) => sum + s.cost, 0); return { ...b, monthlyPlanned, remaining: b.monthlyLimit - monthlyPlanned, usagePercent: monthlyPlanned / b.monthlyLimit * 100, isOverBudget: monthlyPlanned > b.monthlyLimit }; });
+     else data = budgets.map(b => { const monthlyPlanned = active.filter(s => s.currency === b.currency && (!b.category || s.category === b.category)).reduce((sum, s) => sum + s.cost, 0); return { ...b, spentThisMonth: 0, dueThisMonth: monthlyPlanned, monthlyPlanned, remaining: b.monthlyLimit - monthlyPlanned, usagePercent: monthlyPlanned / b.monthlyLimit * 100, isOverBudget: monthlyPlanned > b.monthlyLimit }; });
     } else if (url.pathname === '/api/budgets/budget-fixture') {
      const version = request.method() === 'DELETE' ? url.searchParams.get('version') : request.postDataJSON().version;
      if (version !== budgets[0]?.version) { status = 409; data = { title: 'Bugetul s-a schimbat într-un alt tab.' }; }
@@ -123,9 +124,11 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
     await route.fulfill({ status, contentType: 'application/json', body: status === 204 ? '' : JSON.stringify(data) });
    });
    await page.goto(`http://127.0.0.1:${server.address().port}`);
-   await page.getByRole('heading', { name: 'Planifică din timp' }).waitFor();
+   await page.getByRole('heading', { name: 'Bună, dashboard-fixture.', exact: true }).waitFor();
    assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'), 'https://expenses.micutu.com/'); checks++;
    assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'noindex,nofollow'); checks++;
+   await open(page, 'Abonamente');
+   await details(page, 'Alpha service'); await details(page, 'Service 3'); await details(page, 'Service 4');
    await page.getByRole('button', { name: 'Suspendă Alpha service', exact: true }).waitFor();
    const noOverflow = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Overflow at ${width}/${theme}`);
    await noOverflow(); checks++;
@@ -136,6 +139,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByText('Note despre Service 3', { exact: true }).click();
    assert.ok(await page.getByText(noteLiteral, { exact: true }).isVisible());
    assert.equal(await page.evaluate(() => window.__noteExecuted), undefined); checks++;
+   await open(page, 'Planificare'); await noOverflow(); checks++;
    await page.getByRole('button', { name: 'Revizuiește proba Service 3', exact: true }).click();
    assert.equal(await page.getByLabel('Note personale (opțional)', { exact: true }).inputValue(), noteLiteral); checks++;
    assert.equal(await page.getByLabel('Pagina furnizorului (opțional)', { exact: true }).inputValue(), 'https://supplier.example.invalid/account'); checks++;
@@ -149,12 +153,13 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.locator('#subscription-form').waitFor({ state: 'detached' });
    assert.equal(items[2].details.trialEndsOn, date(3)); assert.equal(items[2].details.notes, 'Plan probă\nCondiții verificate.'); checks++;
    await page.getByText('Se încheie în 3 zile', { exact: false }).waitFor(); checks++;
-   await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+   await open(page, 'Abonamente');
+   await page.getByRole('button', { name: 'Exportă CSV', exact: true }).click();
    await page.getByText('Exportul complet depășește 1 MB. Alege CSV: pagina curentă și exportă pe rând paginile.', { exact: true }).waitFor(); checks++;
    await page.getByLabel('Conținut export CSV', { exact: true }).selectOption('page');
    const csvDownload = page.waitForEvent('download');
    const csvRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/api/subscriptions/export' && new URL(r.url()).searchParams.get('pageOnly') === 'true');
-   await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+   await page.getByRole('button', { name: 'Exportă CSV', exact: true }).click();
    const exportQuery = new URL((await csvRequest).url()).searchParams;
    assert.equal(exportQuery.get('skip'), '0'); assert.equal(exportQuery.get('take'), '10'); checks++;
    assert.match((await csvDownload).suggestedFilename(), /^abonamente_pagina_.*\.csv$/); checks++;
@@ -166,6 +171,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    assert.equal(await page.getByLabel('Nume', { exact: true }).inputValue(), 'Alpha service'); checks++;
    await page.getByRole('button', { name: 'Anulează', exact: true }).click();
    await page.getByRole('button', { name: 'Ascunde 1 grup posibil duplicat', exact: true }).click();
+   await details(page, 'Alpha service'); await details(page, items[0].name);
    const historyButton = page.getByRole('button', { name: 'Istoric preț Alpha service', exact: true });
    await historyButton.click();
    const priceDialog = page.getByRole('dialog', { name: 'Istoric preț', exact: true });
@@ -203,15 +209,19 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByRole('button', { name: 'Anulează', exact: true }).click();
    assert.ok(await page.getByText('Fără curs disponibil:', { exact: false }).isVisible()); checks++;
    await page.screenshot({ path: path.join(screenshotRoot, `dashboard-${width}-${theme}.png`), fullPage: true });
+   await open(page, 'Planificare');
    const forecastButtons = page.getByRole('group', { name: 'Alege luna prognozei' }).getByRole('button');
    assert.equal(await forecastButtons.count(), 6); checks++;
    await forecastButtons.nth(1).click(); assert.equal(await forecastButtons.nth(1).getAttribute('aria-pressed'), 'true'); checks++;
    await page.getByRole('checkbox', { name: /Alpha service/ }).check();
    assert.ok(await page.getByText('10,00 EUR / lună · aproximativ 120,00 EUR / an', { exact: true }).isVisible()); checks++;
-   const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: 'Exportă calendar .ics', exact: true }).click();
+   await open(page, 'Calendar'); await noOverflow(); checks++;
+   const downloadEvent = page.waitForEvent('download'); await page.getByRole('button', { name: 'Exportă .ics', exact: true }).click();
    assert.equal((await downloadEvent).suggestedFilename(), 'abonamente.ics'); checks++;
-   await page.getByLabel('Valuta bugetului', { exact: true }).selectOption('EUR');
-   await page.getByLabel('Limita lunară a bugetului', { exact: true }).fill('100');
+   await open(page, 'Planificare');
+   const budgetForm = page.locator('section[aria-labelledby="budgets-title"] form'), limit = budgetForm.getByLabel('Limită pe lună', { exact: true });
+   await budgetForm.getByRole('combobox', { name: 'Valută', exact: true }).selectOption('EUR');
+   await limit.fill('100');
    await page.getByRole('button', { name: 'Creează buget', exact: true }).click();
    const budgetCard = page.getByRole('article', { name: 'Buget EUR general', exact: true });
    await budgetCard.getByText('Depășit cu 20,00 EUR', { exact: true }).waitFor(); checks++;
@@ -221,20 +231,23 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    assert.deepEqual(budgetAudit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), []); checks++;
    budgetRevision++; budgets[0].version = budgetVersion(); budgets[0].monthlyLimit = 120;
    await page.getByRole('button', { name: 'Editează buget EUR general', exact: true }).click();
-   await page.getByLabel('Limita lunară a bugetului', { exact: true }).fill('150');
+   await limit.fill('150');
    await page.getByRole('button', { name: 'Salvează bugetul', exact: true }).click();
    await page.getByText('Bugetul s-a schimbat într-un alt tab.', { exact: true }).waitFor();
-   assert.equal(await page.getByLabel('Limita lunară a bugetului', { exact: true }).inputValue(), '150'); assert.equal(budgets[0].monthlyLimit, 120); checks++;
+   assert.equal(await limit.inputValue(), '150'); assert.equal(budgets[0].monthlyLimit, 120); checks++;
    await page.getByRole('button', { name: 'Reîncarcă bugetele', exact: true }).click();
-   await budgetCard.getByText('Disponibil în buget: 0,00 EUR', { exact: true }).waitFor();
+   await budgetCard.getByText('Mai ai 0,00 EUR', { exact: true }).waitFor();
    await page.getByRole('button', { name: 'Editează buget EUR general', exact: true }).click();
-   await page.getByLabel('Limita lunară a bugetului', { exact: true }).fill('200');
+   await limit.fill('200');
    await page.getByRole('button', { name: 'Salvează bugetul', exact: true }).click();
-   await budgetCard.getByText('Disponibil în buget: 80,00 EUR', { exact: true }).waitFor(); checks++;
+   await budgetCard.getByText(/^Mai ai 80,00 EUR, cam .+ pe zi$/).waitFor(); checks++;
    await noOverflow(); checks++;
    await page.getByRole('button', { name: 'Șterge buget EUR general', exact: true }).click();
    await page.getByRole('button', { name: 'Șterge bugetul', exact: true }).click();
    await budgetCard.waitFor({ state: 'detached' }); assert.equal(items.length, 13); checks++;
+   const planAudit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+   assert.deepEqual(planAudit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), [], `Planning axe at ${width}/${theme}`); checks++;
+   await open(page, 'Abonamente'); await details(page, 'Alpha service');
    await page.getByRole('button', { name: 'Suspendă Alpha service', exact: true }).click(); await page.getByRole('dialog').waitFor();
    await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({ state: 'detached' });
    assert.equal(items[1].isActive, true); checks++;
@@ -253,15 +266,14 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByLabel('Caută abonamente, categorii sau note', { exact: true }).fill('fast'); await page.getByRole('heading', { name: 'Fast result', exact: true }).waitFor();
    await slowFinished; assert.equal(await page.getByRole('heading', { name: 'Slow result', exact: true }).count(), 0); checks++;
    await page.getByLabel('Caută abonamente, categorii sau note', { exact: true }).fill(''); await page.getByRole('button', { name: 'Suspendă Alpha service', exact: true }).waitFor();
-   await page.waitForFunction(() => document.querySelector('section[aria-labelledby="budgets-title"] button')?.disabled === false);
    const audit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
    assert.deepEqual(audit.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => ({ target: n.target, html: n.html, failure: n.failureSummary })) })), [], `Axe at ${width}/${theme}`); checks++;
    await page.getByRole('button', { name: 'Setări cont', exact: true }).click(); await page.getByRole('heading', { name: 'Sesiuni active', exact: true }).waitFor();
    const dialog = page.getByRole('dialog'); await noOverflow(); checks++;
    await dialog.getByRole('button').last().focus(); await page.keyboard.press('Tab');
    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Închide'); checks++;
-   await page.getByRole('button', { name: /^Revocă sesiunea din/ }).click();
-   await page.getByRole('button', { name: /^Revocă sesiunea din/ }).waitFor({ state: 'detached' }); assert.equal(sessions.length, 1); checks++;
+   await page.getByRole('button', { name: /^Deconectează sesiunea din/ }).click();
+   await page.getByRole('button', { name: /^Deconectează sesiunea din/ }).waitFor({ state: 'detached' }); assert.equal(sessions.length, 1); checks++;
    await page.getByLabel('Noua adresă de email', { exact: true }).fill('new-inbox@example.invalid');
    await page.getByLabel('Parola pentru schimbarea emailului', { exact: true }).fill('synthetic-current-password');
    await page.getByRole('button', { name: 'Trimite codul', exact: true }).click();
@@ -293,9 +305,9 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    const settingsAudit = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
    assert.deepEqual(settingsAudit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), [], `Settings axe at ${width}/${theme}`); checks++;
    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
-   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Setări cont'); checks++;
-   await page.getByRole('button', { name: 'Ieșire', exact: true }).click();
-   await page.getByRole('heading', { name: 'Expense Tracker', exact: true }).waitFor();
+   assert.equal(await page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)?.trim()), 'Setări cont'); checks++;
+   await signOut(page);
+   await page.getByRole('heading', { level: 1, name: /^Afli unde/ }).waitFor();
    assert.equal(await page.getByRole('heading', { name: 'Alpha service', exact: true }).count(), 0); checks++;
    assert.equal(await page.locator('meta[name=robots]').getAttribute('content'), 'index,follow'); checks++;
    const loginAudit = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
@@ -360,9 +372,10 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    });
    await racePage.goto(`http://127.0.0.1:${server.address().port}`);
    await racePage.getByRole('heading', { name: 'Bună, export-race.' }).waitFor();
-   await racePage.getByRole('button', { name: resource === 'csv' ? 'Export CSV' : 'Exportă calendar .ics', exact: true }).click();
+   await open(racePage, resource === 'csv' ? 'Abonamente' : 'Calendar');
+   await racePage.getByRole('button', { name: resource === 'csv' ? 'Exportă CSV' : 'Exportă .ics', exact: true }).click();
    await requested;
-   await racePage.getByRole('button', { name: 'Ieșire', exact: true }).click();
+   await signOut(racePage);
    await racePage.getByRole('button', { name: 'Conectare', exact: true }).waitFor();
    const received = racePage.waitForResponse(response => new URL(response.url()).pathname === exportPath);
    releaseResponse(); await received; await racePage.waitForTimeout(300);
@@ -390,11 +403,12 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
   });
   await writePage.goto(`http://127.0.0.1:${server.address().port}`);
   await writePage.getByRole('heading', { name: 'Bună, write-race.' }).waitFor();
-  await writePage.getByRole('button', { name: '+ Nou', exact: true }).click();
+  await open(writePage, 'Abonamente');
+  await writePage.getByRole('button', { name: 'Abonament nou', exact: true }).click();
   await writePage.getByLabel('Nume', { exact: true }).fill('Old session request');
   await writePage.getByLabel('Cost', { exact: true }).fill('10');
   await writePage.getByRole('button', { name: 'Adaugă abonament', exact: true }).click(); await writeRequested;
-  await writePage.getByRole('button', { name: 'Ieșire', exact: true }).click();
+  await writePage.keyboard.press('Escape'); await signOut(writePage);
   await writePage.getByRole('button', { name: 'Conectare', exact: true }).waitFor();
   const refusedWrite = writePage.waitForResponse(response => new URL(response.url()).pathname === '/api/subscriptions' && response.request().method() === 'POST');
   releaseWrite(); await refusedWrite; await writePage.waitForTimeout(300);
