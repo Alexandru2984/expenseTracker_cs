@@ -20,12 +20,14 @@ public class AccountController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AuthTokenService _tokens;
     private readonly VerificationService _verification;
+    private readonly AccountProof _proof;
 
-    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification)
+    public AccountController(AppDbContext db, AuthTokenService tokens, VerificationService verification, AccountProof proof)
     {
         _db = db;
         _tokens = tokens;
         _verification = verification;
+        _proof = proof;
     }
 
     private Guid GetUserId() =>
@@ -74,6 +76,7 @@ public class AccountController : ControllerBase
             Username = user.Username,
             Email = user.Email,
             EmailVerified = user.EmailVerified,
+            MfaEnabled = user.MfaEnabled,
             PendingEmail = user.PendingEmail,
             PendingEmailExpiresAt = pendingExpiry,
             EmailRetryAfterSeconds = await _verification.RetryAfterAsync(user, VerificationPurpose.EmailChange, now),
@@ -84,7 +87,7 @@ public class AccountController : ControllerBase
     // POST /api/account/change-password
     [HttpPost("change-password")]
     [EnableRateLimiting("auth")]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
     {
         if (Encoding.UTF8.GetByteCount(dto.NewPassword) > 72)
             return BadRequest(new ProblemDetails
@@ -96,15 +99,9 @@ public class AccountController : ControllerBase
         var user = await _db.Users.FindAsync(GetUserId());
         if (user is null) return Unauthorized();
 
-        if (!PasswordRules.Verify(dto.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails
-            {
-                Title = "Parolă greșită.",
-                Detail = "Parola curentă este incorectă."
-            });
-
-        await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync() : null;
+        await using var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null;
         await _verification.LockAccountAsync(user);
+        if (await _proof.FailureAsync(user, dto.CurrentPassword, dto.Code, transaction, ct) is { } failure) return failure;
         user.PasswordHash = PasswordRules.Hash(dto.NewPassword, user.MfaEnabled);
         LoginProtection.Reset(user);
         await _verification.InvalidateAllAsync(user.Id);
@@ -122,27 +119,37 @@ public class AccountController : ControllerBase
     // Request a change without replacing the current verified inbox or sessions.
     [HttpPost("change-email")]
     [EnableRateLimiting("auth")]
-    public async Task<IActionResult> ChangeEmail([FromBody] ChangeEmailDto dto)
+    public async Task<IActionResult> ChangeEmail([FromBody] ChangeEmailDto dto, CancellationToken ct)
     {
         var user = await _db.Users.FindAsync(GetUserId());
         if (user is null) return Unauthorized();
 
         var email = dto.Email.Trim().ToLowerInvariant();
-        if (!PasswordRules.Verify(dto.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails { Title = "Parola curentă este incorectă." });
+        await using (var transaction = _db.Database.IsRelational() ? await _db.Database.BeginTransactionAsync(ct) : null)
+        {
+            await _verification.LockAccountAsync(user);
+            // Checked before the proof, so a request that is too early does not use up an MFA code.
+            var wait = await _verification.RetryAfterAsync(user, VerificationPurpose.EmailChange, DateTime.UtcNow);
+            if (wait > 0) return TooEarly(wait);
+            if (await _proof.FailureAsync(user, dto.CurrentPassword, dto.Code, transaction, ct) is { } failure) return failure;
+            await _db.SaveChangesAsync(ct);
+            if (transaction is not null) await transaction.CommitAsync(ct);
+        }
         if (email == user.Email)
             return BadRequest(new ProblemDetails { Title = "Introdu o adresă de email diferită." });
 
         // An address in use gets a notice instead of a code; the answer here is the same.
         var issued = await _verification.IssueAsync(user, VerificationPurpose.EmailChange, email);
-        if (!issued.Sent)
-        {
-            Response.Headers.RetryAfter = issued.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return StatusCode(429, new ProblemDetails { Status = 429, Title = "Așteaptă înainte de a cere alt cod.",
-                Detail = $"Poți cere un nou cod peste {issued.RetryAfterSeconds} secunde." });
-        }
+        if (!issued.Sent) return TooEarly(issued.RetryAfterSeconds);
         return Ok(new { message = "Cod trimis la noua adresă. Adresa curentă rămâne valabilă până la confirmare.",
             pendingEmail = user.PendingEmail, expiresAt = issued.ExpiresAt, retryAfterSeconds = issued.RetryAfterSeconds });
+    }
+
+    private ObjectResult TooEarly(int seconds)
+    {
+        Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return StatusCode(429, new ProblemDetails { Status = 429, Title = "Așteaptă înainte de a cere alt cod.",
+            Detail = $"Poți cere un nou cod peste {seconds} secunde." });
     }
 
     [HttpPost("confirm-email-change"), EnableRateLimiting("auth")]

@@ -23,11 +23,13 @@ function mfaChanged() { sessionRevision.value++; load() }
 // change password
 const currentPassword = ref('')
 const newPassword = ref('')
+const passwordCode = ref('')
 const pwBusy = ref(false)
 
 // change email
 const newEmail = ref('')
 const emailPassword = ref('')
+const emailProof = ref('')
 const emailBusy = ref(false)
 const code = ref('')
 const currentEmailCode = ref('')
@@ -49,6 +51,9 @@ async function load() {
 }
 onMounted(load)
 
+// Sensitive changes need a fresh code when MFA is on.
+function mfaCode(field) { return account.value?.mfaEnabled ? { code: field.value.trim() } : {} }
+
 function err(e, fallback) {
   return e.response?.data?.detail ?? e.response?.data?.title ?? fallback
 }
@@ -58,7 +63,8 @@ async function submitPassword() {
   if (newPassword.value.length < 8) { emit('toast', 'Parola nouă: minim 8 caractere.'); return }
   pwBusy.value = true
   try {
-    await accountApi.changePassword({ currentPassword: currentPassword.value, newPassword: newPassword.value })
+    await accountApi.changePassword({ currentPassword: currentPassword.value, newPassword: newPassword.value, ...mfaCode(passwordCode) })
+    passwordCode.value = ''
     currentPassword.value = ''
     newPassword.value = ''
     code.value = ''
@@ -76,7 +82,8 @@ async function submitEmail() {
   if (!newEmail.value.trim()) { emit('toast', 'Introdu o adresă de email.'); return }
   emailBusy.value = true
   try {
-    const response = await accountApi.changeEmail({ email: newEmail.value.trim(), currentPassword: emailPassword.value })
+    const response = await accountApi.changeEmail({ email: newEmail.value.trim(), currentPassword: emailPassword.value, ...mfaCode(emailProof) })
+    emailProof.value = ''
     emailPassword.value = ''
     cooldown.start(response.data.retryAfterSeconds)
     code.value = ''
@@ -180,6 +187,7 @@ const inputCls = 'w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4
             <p class="text-xs text-gray-400 uppercase font-bold tracking-wider">Schimbă parola</p>
             <input v-model="currentPassword" type="password" autocomplete="current-password" aria-label="Parola curentă pentru schimbarea parolei" required placeholder="Parola curentă" :class="inputCls" />
             <input v-model="newPassword" type="password" autocomplete="new-password" aria-label="Parola nouă" required minlength="8" maxlength="100" placeholder="Parolă nouă (min 8)" :class="inputCls" />
+            <input v-if="account.mfaEnabled" v-model="passwordCode" autocomplete="one-time-code" aria-label="Cod MFA pentru schimbarea parolei" required maxlength="30" placeholder="Cod MFA sau de recuperare" :class="inputCls" />
             <button type="submit" :disabled="pwBusy" class="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold py-2.5 rounded-xl text-sm transition active:scale-[0.98]">
               {{ pwBusy ? 'Se salvează...' : 'Schimbă parola' }}
             </button>
@@ -191,6 +199,7 @@ const inputCls = 'w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4
             <p class="text-xs text-gray-500 dark:text-gray-400">Adresa curentă rămâne valabilă până când confirmi noua adresă. Poți anula oricând cererea.</p>
             <input v-model="newEmail" type="email" autocomplete="email" aria-label="Noua adresă de email" required maxlength="256" placeholder="adresa@email.com" :class="inputCls" :disabled="emailBusy" />
             <input v-model="emailPassword" type="password" autocomplete="current-password" aria-label="Parola pentru schimbarea emailului" required maxlength="128" placeholder="Confirmă parola curentă" :class="inputCls" :disabled="emailBusy" />
+            <input v-if="account.mfaEnabled" v-model="emailProof" autocomplete="one-time-code" aria-label="Cod MFA pentru schimbarea emailului" required maxlength="30" placeholder="Cod MFA sau de recuperare" :class="inputCls" :disabled="emailBusy" />
             <button type="submit" :disabled="emailBusy || retrySeconds > 0" class="w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50 text-gray-700 dark:text-gray-200 font-bold py-2.5 rounded-xl text-sm transition active:scale-[0.98]">
               {{ emailBusy ? 'Se procesează…' : retrySeconds > 0 ? `Cod nou disponibil în ${retrySeconds}s` : account.pendingEmail ? 'Retrimite codul' : 'Trimite codul' }}
             </button>
@@ -213,7 +222,7 @@ const inputCls = 'w-full bg-gray-50 dark:bg-gray-800 border-none rounded-xl px-4
 
           <MfaPanel @toast="(...args) => emit('toast', ...args)" @changed="mfaChanged" />
           <NotificationPanel :email="account.email ?? ''" :verified="account.emailVerified" @toast="(...args) => emit('toast', ...args)" />
-          <FinanceIntegrationPanel @toast="(...args) => emit('toast', ...args)" />
+          <FinanceIntegrationPanel :mfa-enabled="!!account.mfaEnabled" @toast="(...args) => emit('toast', ...args)" />
           <SessionPanel :key="sessionRevision" @toast="(...args) => emit('toast', ...args)" @logout="emit('logout')" />
 
           <AccountDataPanel @toast="(...args) => emit('toast', ...args)" />

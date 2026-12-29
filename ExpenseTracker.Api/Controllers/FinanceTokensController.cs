@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ExpenseTracker.Api.Controllers;
 
 [ApiController, Authorize, Route("api/account/finance-tokens")]
-public sealed class FinanceTokensController(AppDbContext db, IConfiguration config, VerificationService verification) : ControllerBase
+public sealed class FinanceTokensController(AppDbContext db, IConfiguration config, VerificationService verification, AccountProof proof) : ControllerBase
 {
     private Guid UserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
     private bool Enabled => config.GetValue<bool>("FinanceIntegration:Enabled");
@@ -37,8 +37,7 @@ public sealed class FinanceTokensController(AppDbContext db, IConfiguration conf
         if (user is null) return Unauthorized();
         await using var transaction = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
         await verification.LockAccountAsync(user);
-        if (!PasswordRules.Verify(request.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails { Title = "Parola curentă este incorectă." });
+        if (await proof.FailureAsync(user, request.CurrentPassword, request.Code, transaction, ct) is { } failure) return failure;
         var now = DateTime.UtcNow;
         var count = await db.RefreshTokens.CountAsync(t => t.UserId == UserId
             && t.TokenHash.StartsWith(FinanceTokens.HashNamespace) && t.RevokedAt == null && t.ExpiresAt > now, ct);

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using ExpenseTracker.Api.Data;
 using ExpenseTracker.Api.Dtos;
 using ExpenseTracker.Api.Infrastructure;
@@ -15,7 +14,7 @@ namespace ExpenseTracker.Api.Controllers;
 
 [ApiController,Authorize,Route("api/account/data")]
 public sealed class AccountDataController(AppDbContext db,AuthTokenService tokens,VerificationService verification,
-    MfaService mfa,AccountArchive archive,TimeProvider clock,ILogger<AccountDataController> logger):ControllerBase
+    AccountProof proof,AccountArchive archive,TimeProvider clock,ILogger<AccountDataController> logger):ControllerBase
 {
     private Guid UserId=>Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier),out var id)?id:Guid.Empty;
     private Guid SessionId=>Guid.TryParse(User.FindFirstValue("session_id"),out var id)?id:Guid.Empty;
@@ -38,21 +37,6 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         var user=await db.Users.FindAsync(new object[]{UserId},ct);if(user is null)return null;
         try{await verification.LockAccountAsync(user);return user;}
         catch(DbUpdateConcurrencyException){return null;}
-    }
-    private async Task<IActionResult?> Proof(User user,AccountDataProofDto request,IDbContextTransaction? tx,CancellationToken ct)
-    {
-        if(LoginProtection.IsBlocked(user,Now))return BadRequest(new ProblemDetails{Title="Parolă sau cod incorect. Așteaptă înainte de a reîncerca."});
-        var valid=PasswordRules.Verify(request.CurrentPassword,user.PasswordHash);
-        try{if(valid&&user.MfaEnabled)valid=await mfa.Proof(user,request.Code??"",ct);}
-        catch(Exception ex)when(ex is CryptographicException or FormatException)
-        {return StatusCode(503,new ProblemDetails{Title="Autentificatorul este indisponibil. Poți folosi un cod de recuperare MFA."});}
-        if(!valid)
-        {
-            LoginProtection.Fail(user,Now);await db.SaveChangesAsync(ct);
-            if(tx is not null)await tx.CommitAsync(ct);
-            return BadRequest(new ProblemDetails{Title="Parolă sau cod MFA incorect, expirat ori deja folosit."});
-        }
-        LoginProtection.Reset(user);return null;
     }
 
     [HttpGet]
@@ -86,7 +70,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
                 var retry=Retry(user,Now);
                 if(retry>0){Response.Headers.RetryAfter=retry.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     return StatusCode(429,new ProblemDetails{Title="Poți cere o arhivă nouă o dată pe minut."});}
-                var failure=await Proof(user,request,tx,ct);if(failure is not null)return failure;
+                var failure=await proof.FailureAsync(user,request.CurrentPassword,request.Code,tx,ct);if(failure is not null)return failure;
                 user.DataExportRequestedAt=Now;credentialStamp=tokens.CredentialStamp(user);await db.SaveChangesAsync(ct);
                 if(tx is not null)await tx.CommitAsync(ct);
             }
@@ -110,7 +94,7 @@ public sealed class AccountDataController(AppDbContext db,AuthTokenService token
         if(!await SessionActive(ct))return Unauthorized();
         if(!string.Equals(request.ConfirmationUsername,user.Username,StringComparison.Ordinal))
             return BadRequest(new ProblemDetails{Title="Scrie exact numele contului pentru a confirma ștergerea."});
-        var failure=await Proof(user,request,tx,ct);if(failure is not null)return failure;
+        var failure=await proof.FailureAsync(user,request.CurrentPassword,request.Code,tx,ct);if(failure is not null)return failure;
         var deletedAt=Now;
         // In-memory EF has no database FK engine. Production deletion is a single
         // Users DELETE and PostgreSQL cascades all owned rows in this transaction.
