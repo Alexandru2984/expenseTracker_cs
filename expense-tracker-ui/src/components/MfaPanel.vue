@@ -66,7 +66,7 @@ async function submitManagement() {
     const disabled = manage.value === 'disable'
     password.value = ''; code.value = ''; manage.value = ''
     await load()
-    if (active) { if (disabled) emit('changed'); emit('toast', disabled ? 'MFA dezactivată.' : 'Codurile de recuperare au fost înlocuite.', 'success') }
+    if (active) { emit('changed'); emit('toast', disabled ? 'MFA dezactivată.' : 'Codurile de recuperare au fost înlocuite.', 'success') }
   } catch (e) { report(e) }
   finally { if (active) busy.value = false }
 }

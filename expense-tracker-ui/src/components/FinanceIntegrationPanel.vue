@@ -3,7 +3,7 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { financeIntegrationApi } from '../api.js'
 
 const props = defineProps({ mfaEnabled: Boolean })
-const emit = defineEmits(['toast'])
+const emit = defineEmits(['toast', 'changed'])
 const available = ref(false)
 const tokens = ref([])
 const password = ref('')
@@ -30,7 +30,7 @@ async function create() {
       ...(props.mfaEnabled ? { code: code.value.trim() } : {}) })
     code.value = ''
     rawToken.value = data.token; rawId.value = data.id; password.value = ''
-    await load()
+    await load(); emit('changed')
   } catch (e) { error.value = e.response?.data?.title ?? 'Tokenul nu a putut fi creat.' }
   finally { busy.value = false }
 }

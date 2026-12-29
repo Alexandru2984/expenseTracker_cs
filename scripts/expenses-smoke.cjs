@@ -73,9 +73,10 @@ function api(state) {
   } else if (p === '/api/account') data = { username: 'ana', email: 'ana@example.invalid', emailVerified: true, createdAt: new Date().toISOString() };
   else if (p === '/api/account/mfa') data = { enabled: false, available: true, recoveryCodesRemaining: 0, pendingSetupId: null };
   else if (p.startsWith('/api/account/notifications')) data = notificationFixture(p);
-  else if (p === '/api/account/finance-tokens') data = { available: true, tokens: [] };
-  else if (p === '/api/account/sessions') data = [{ id: 's', isCurrent: true, device: 'Firefox · Linux', startedAt: new Date().toISOString(), createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 864e5).toISOString() }];
-  else if (p === '/api/account/security-events') data = [{ id: 'e1', kind: 'NewBrowserSignIn', device: 'Firefox · Linux', occurredAt: new Date().toISOString() }, { id: 'e2', kind: 'SomethingAddedLater', device: '', occurredAt: new Date().toISOString() }];
+  else if (p === '/api/account/finance-tokens') data = { available: true, tokens: state.passwordChanged ? [] : [{ id: 't', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 864e5).toISOString() }] };
+  else if (p === '/api/account/change-password') { assert.deepEqual(body, { currentPassword: 'parola-veche-1', newPassword: 'parola-noua-22' }); state.passwordChanged = true; }
+  else if (p === '/api/account/sessions') data = [{ id: 's', isCurrent: true, device: 'Firefox · Linux', startedAt: new Date().toISOString(), createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 864e5).toISOString() }, ...(state.passwordChanged ? [] : [{ id: 'other', isCurrent: false, device: 'Chrome · Windows', startedAt: new Date().toISOString(), createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 864e5).toISOString() }])];
+  else if (p === '/api/account/security-events') data = [...(state.passwordChanged ? [{ id: 'e0', kind: 'PasswordChanged', device: '', occurredAt: new Date().toISOString() }] : []), { id: 'e1', kind: 'NewBrowserSignIn', device: 'Firefox · Linux', occurredAt: new Date().toISOString() }, { id: 'e2', kind: 'SomethingAddedLater', device: '', occurredAt: new Date().toISOString() }];
   await route.fulfill({ status, contentType: 'application/json', body: status === 204 ? '' : JSON.stringify(data) });
  };
 }
@@ -255,6 +256,12 @@ function api(state) {
    await dialog.getByText('Conectare dintr-un browser nou', { exact: true }).waitFor();
    await dialog.getByText('Eveniment de securitate', { exact: true }).waitFor();
    await dialog.getByText('Firefox · Linux (acesta)', { exact: true }).waitFor(); checks += 3;
+   // A new password revokes the other devices and the Finance tokens, and the open dialog shows it.
+   const finance = dialog.getByRole('list', { name: 'Tokenuri Finance active' }), other = dialog.getByText('Chrome · Windows', { exact: true });
+   await finance.waitFor(); await other.waitFor();
+   await dialog.getByLabel('Parola curentă pentru schimbarea parolei').fill('parola-veche-1'); await dialog.getByLabel('Parola nouă', { exact: true }).fill('parola-noua-22');
+   await dialog.getByRole('button', { name: 'Schimbă parola', exact: true }).click();
+   await dialog.getByText('Parolă schimbată', { exact: true }).waitFor(); await other.waitFor({ state: 'detached' }); await finance.waitFor({ state: 'detached' }); checks++;
    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
 
    await signOut(page); await page.getByRole('button', { name: 'Conectare', exact: true }).waitFor();

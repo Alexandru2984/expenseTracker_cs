@@ -16,8 +16,11 @@ const emit = defineEmits(['close', 'logout', 'toast'])
 
 const account = ref(null)
 const loading = ref(true)
-const sessionRevision = ref(0)
-function mfaChanged() { sessionRevision.value++; load() }
+const sessionRevision = ref(0), credentialRevision = ref(0)
+// Devices and security activity are loaded again after anything that affects access.
+function accessChanged() { sessionRevision.value++; return load() }
+// A new password or address also revokes the Finance tokens.
+function credentialsChanged() { credentialRevision.value++; return accessChanged() }
 
 // change password
 const currentPassword = ref('')
@@ -67,7 +70,7 @@ async function submitPassword() {
     currentPassword.value = ''
     newPassword.value = ''
     code.value = ''
-    await load()
+    await credentialsChanged()
     emit('toast', 'Parola a fost schimbată.', 'success')
   } catch (e) {
     emit('toast', err(e, 'Eroare la schimbarea parolei.'))
@@ -105,7 +108,7 @@ async function confirmEmail() {
     code.value = ''
     newEmail.value = ''
     emit('toast', 'Email confirmat. Celelalte sesiuni și tokenurile Finance au fost revocate.', 'success')
-    await load()
+    await credentialsChanged()
   } catch (e) {
     emit('toast', err(e, 'Cod invalid.'))
   } finally {
@@ -209,9 +212,9 @@ const inputCls = 'field'
             <button :disabled="emailBusy" class="link">Verifică adresa curentă</button>
           </form>
 
-          <MfaPanel @toast="(...args) => emit('toast', ...args)" @changed="mfaChanged" />
+          <MfaPanel @toast="(...args) => emit('toast', ...args)" @changed="accessChanged" />
           <NotificationPanel :email="account.email ?? ''" :verified="account.emailVerified" @toast="(...args) => emit('toast', ...args)" />
-          <FinanceIntegrationPanel :mfa-enabled="!!account.mfaEnabled" @toast="(...args) => emit('toast', ...args)" />
+          <FinanceIntegrationPanel :key="credentialRevision" :mfa-enabled="!!account.mfaEnabled" @changed="sessionRevision++" @toast="(...args) => emit('toast', ...args)" />
           <SessionPanel :key="sessionRevision" @toast="(...args) => emit('toast', ...args)" @logout="emit('logout')" />
           <SecurityActivity :key="`activity-${sessionRevision}`" />
 
