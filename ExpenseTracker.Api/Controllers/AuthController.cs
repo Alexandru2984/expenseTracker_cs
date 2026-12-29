@@ -294,6 +294,11 @@ public class AuthController : ControllerBase
             .ToListAsync();
         foreach (var t in tokens) { t.RevokedAt ??= DateTime.UtcNow; t.WasRotated = false; }
 
+        // Recovery takes away every way in, because the owner cannot tell which ones a stranger has added.
+        _db.Passkeys.RemoveRange(await _db.Passkeys.Where(p => p.UserId == user.Id).ToListAsync());
+        _db.PasskeyChallenges.RemoveRange(await _db.PasskeyChallenges.Where(c => c.UserId == user.Id).ToListAsync());
+        _db.CalendarFeeds.RemoveRange(await _db.CalendarFeeds.Where(f => f.UserId == user.Id).ToListAsync());
+
         var alert = _log.Record(user, SecurityEventKind.PasswordReset, HttpContext);
         await _db.SaveChangesAsync();
         if (transaction is not null) await transaction.CommitAsync();

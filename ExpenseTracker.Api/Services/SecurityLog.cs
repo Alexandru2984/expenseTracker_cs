@@ -63,11 +63,14 @@ public static class SecurityAlerts
     {
         SecurityEventKind.NewBrowserSignIn => "Cineva s-a conectat la contul tău dintr-un browser nou.",
         SecurityEventKind.PasswordChanged => "Parola contului tău a fost schimbată.",
-        SecurityEventKind.PasswordReset => "Parola contului tău a fost resetată cu un cod primit pe email.",
+        SecurityEventKind.PasswordReset => "Parola contului tău a fost resetată cu un cod primit pe email. Dispozitivele conectate, cheile de acces și linkul de calendar au fost revocate.",
         SecurityEventKind.EmailChanged => "Adresa de email a contului tău a fost schimbată. Mesajele următoare ajung la noua adresă.",
         SecurityEventKind.MfaEnabled => "Autentificarea în doi pași a fost activată.",
         SecurityEventKind.MfaDisabled => "Autentificarea în doi pași a fost dezactivată.",
         SecurityEventKind.FinanceTokenCreated => "A fost creat un token care poate citi abonamentele din contul tău.",
+        SecurityEventKind.PasskeyAdded => "A fost adăugată o cheie de acces. Cu ea se intră în cont fără parolă.",
+        SecurityEventKind.PasskeyRemoved => "O cheie de acces a fost ștearsă din contul tău.",
+        SecurityEventKind.CalendarLinkCreated => "A fost creat un link privat prin care se poate citi calendarul plăților tale.",
         _ => null
     };
 

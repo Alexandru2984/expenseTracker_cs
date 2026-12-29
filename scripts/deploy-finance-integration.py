@@ -183,6 +183,25 @@ def with_security_headers(config):
     return config
 
 
+def with_public_pages(config,public):
+    """Real pages and a real 404 instead of index.html for every address, plus two exact locations. Run it last:
+    the calendar location copies the finished proxy settings of /api/."""
+    def pages(match):
+        body=re.sub(r'\n[ \t]*(?:error_page|try_files)\s+[^;]+;','',match[2])
+        return match[1]+'\n        try_files $uri $uri/index.html =404;\n        error_page 404 /404.html;'+body+match[3]
+    config,count=re.subn(r'(location\s+/\s*\{)([^{}]*\broot\s[^{}]*)(\})',pages,config,count=1)
+    if count!=1:raise RuntimeError('Static UI location was not found')
+    config=re.sub(r'# expense-locations-start.*?# expense-locations-end\s*','',config,flags=re.S)
+    api=re.search(r'location\s+/api/\s*\{([^{}]*)\}',config)
+    upstream=re.search(r'proxy_pass\s+(http://[\w.:-]+)/api/;',api[1]) if api else None
+    if upstream is None:raise RuntimeError('Expected proxy location was not found: /api/')
+    # The address of a private calendar contains its key, so it must not reach the logs.
+    calendar=api[1].replace(upstream[0],'access_log off;\n        error_log /dev/null emerg;\n        proxy_pass '+upstream[1]+';')
+    block='# expense-locations-start\n    location = /manifest.webmanifest {\n        root '+str(public)+';\n        default_type application/manifest+json;\n        try_files $uri =404;\n    }\n'
+    block+='    location = /api/calendar.ics {'+calendar+'}\n    # expense-locations-end\n\n    '
+    return re.sub(r'location\s+/\s*\{',lambda match:block+match[0],config,count=1)
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--image')
     parser.add_argument('--check-deletions-container',help='Read-only check of an isolated restored container against the preserved deletion ledger')
@@ -376,7 +395,7 @@ def main():
         elif 'include snippets/robots.conf;' in config:
             config=config.replace('include snippets/robots.conf;',robots,1)
         else:raise RuntimeError('Expected app robots location or shared snippet was not found')
-        config=with_security_headers(config)
+        config=with_public_pages(with_security_headers(config),release/'public')
         nginx_changed=True
         nginx.write_text(config)
         command(['nginx','-t']);command(['systemctl','reload','nginx'])
@@ -390,6 +409,9 @@ def main():
             response=command(['curl','--fail','--silent','--show-error','--max-time','5','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com/'+public_file])
             if response.stdout!=(release/'public'/public_file).read_bytes():
                 raise RuntimeError('Public crawl metadata did not become active: '+public_file)
+        for path,file,expected_status in (('/calculator-abonamente','calculator-abonamente/index.html','200'),('/no-such-page-'+stamp,'404.html','404')):
+            response=command(['curl','--silent','--show-error','--max-time','5','-w','%{http_code}','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com'+path])
+            if response.stdout!=(release/'public'/file).read_bytes()+expected_status.encode():raise RuntimeError('Unexpected public page: '+path)
         status=command(['curl','--silent','--show-error','--max-time','5','-o','/dev/null','-w','%{http_code}','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com/api/integrations/finance/subscriptions'],text=True).stdout
         if status!='401':raise RuntimeError('Scoped export did not reject an anonymous request')
         headers=command(['curl','--silent','--show-error','--max-time','5','-D','-','-o','/dev/null','--resolve','expenses.micutu.com:443:127.0.0.1','https://expenses.micutu.com/api/integrations/finance/subscriptions'],text=True).stdout

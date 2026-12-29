@@ -23,4 +23,10 @@ async function details(page, name) {
  const button = page.getByRole('button', { name: `Detalii ${name}`, exact: true });
  await button.click(); assert.equal(await button.getAttribute('aria-expanded'), 'true');
 }
-module.exports = { open, signOut, details };
+/**
+ * Waits until the settings have loaded again, for use before an audit. A control that becomes disabled in the middle
+ * of one is read as enabled and measured with its faded colour; disabled controls have no contrast requirement.
+ */
+const settled = page => page.waitForFunction(() => ![...document.querySelectorAll('[role="dialog"] button:disabled')]
+ .some(button => button.textContent.trim() === 'Reîncarcă preferințele'));
+module.exports = { open, signOut, details, settled };

@@ -5,8 +5,9 @@ import { stamp } from '../lib/format.js'
 import { useResource } from '../lib/resource.js'
 
 const labels = { SignIn: 'Conectare', NewBrowserSignIn: 'Conectare dintr-un browser nou', SignInBlocked: 'Conectări blocate după prea multe încercări greșite', PasswordChanged: 'Parolă schimbată', PasswordReset: 'Parolă resetată prin email',
-  EmailChanged: 'Adresă de email schimbată', MfaEnabled: 'Verificare în doi pași activată', MfaDisabled: 'Verificare în doi pași oprită', RecoveryCodesReplaced: 'Coduri de recuperare înlocuite', FinanceTokenCreated: 'Token Finance creat', SignedOutEverywhere: 'Toate dispozitivele au fost deconectate' }
-const watched = new Set(['NewBrowserSignIn', 'SignInBlocked', 'PasswordReset', 'EmailChanged', 'MfaDisabled'])
+  EmailChanged: 'Adresă de email schimbată', MfaEnabled: 'Verificare în doi pași activată', MfaDisabled: 'Verificare în doi pași oprită', RecoveryCodesReplaced: 'Coduri de recuperare înlocuite', FinanceTokenCreated: 'Token Finance creat', SignedOutEverywhere: 'Toate dispozitivele au fost deconectate',
+  PasskeyAdded: 'Cheie de acces adăugată', PasskeyRemoved: 'Cheie de acces ștearsă', CalendarLinkCreated: 'Link de calendar creat' }
+const watched = new Set(['NewBrowserSignIn', 'SignInBlocked', 'PasswordReset', 'EmailChanged', 'MfaDisabled', 'PasskeyAdded'])
 const events = useResource(() => accountApi.securityEvents(), 'Activitatea nu a putut fi încărcată.')
 const all = ref(false), list = computed(() => Array.isArray(events.data.value) ? events.data.value : [])
 onMounted(() => events.refresh())

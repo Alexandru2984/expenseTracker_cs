@@ -30,10 +30,14 @@ recorded automatically.
 day. A six-month forecast, a savings simulator and savings goals complete the picture.
 
 **Calendar and reports.** Payments, trials, goals and expenses by day. Monthly reports compare an unfinished month
-with the same days of the previous one.
+with the same days of the previous one. A private link keeps a phone or desktop calendar up to date.
 
-**Account.** Email confirmation, TOTP two-step sign-in with recovery codes, a list of devices, security activity,
-optional email reminders, a full JSON archive and account deletion.
+**Account.** Email confirmation, TOTP two-step sign-in with recovery codes, optional passkeys, a list of devices,
+security activity, optional email reminders, a full JSON archive and account deletion. See
+[Passkeys and the calendar link](docs/PASSKEYS-AND-CALENDAR-LINK.md).
+
+**Public pages.** The start page and a
+[subscription cost calculator](https://expenses.micutu.com/calculator-abonamente) that needs no account.
 
 ## Run it locally
 
@@ -67,7 +71,7 @@ cd expense-tracker-ui
 npm run test:unit        # amounts, dates, quick entry, bank files
 npm run build            # the browser suites run against dist/
 npx playwright install chromium
-npm run test:expenses    # also: dashboard, sessions, goals, notifications, mfa, account-data, finance
+npm run test:expenses    # also: dashboard, sessions, goals, notifications, mfa, account-data, access, finance
 ```
 
 The browser suites use an in-memory API and check every screen at 1440, 390 and 320 px in both themes, including WCAG
@@ -85,8 +89,9 @@ docker compose up -d
 ```
 
 The API listens on `127.0.0.1:8098` and Nginx on the host terminates TLS. Production serves immutable frontend
-releases from `/opt/expense-tracker/releases/`. A release build writes the public page into `index.html`, so it can
-be read without JavaScript.
+releases from `/opt/expense-tracker/releases/`. A release build writes the public pages into their HTML files, so they
+can be read without JavaScript. `ops/nginx-expenses.conf` is the reference virtual host; an address without a file gets
+`404.html` and status 404.
 
 ## Configuration
 
@@ -99,7 +104,8 @@ be read without JavaScript.
 | `Jwt__AccessTokenMinutes`, `Jwt__RefreshTokenDays` | Token lifetimes, 15 minutes and 14 days by default |
 | `Jwt__SessionMaxDays` | Longest time a session lasts without signing in again, 90 days by default |
 | `Mfa__EncryptionKey` | Separate 32-byte base64 key for TOTP secrets; back it up with the database |
-| `AllowedHosts` | The public host name |
+| `Passkeys__Origin` | Public address of the site, for example `https://expenses.micutu.com`; without it passkeys are off |
+| `AllowedHosts` | The public host name and `localhost`, separated by `;` |
 | `ForwardedHeaders__TrustedNetworks` | Exact addresses of the trusted proxy, for example the Docker gateway as `/32` |
 | `Cors__AllowedOrigins` | Empty in production, where the frontend has the same origin |
 | `Auth__AllowRegistration` | `false` stops new accounts |
@@ -117,12 +123,13 @@ code checks are limited to 10 per minute and address.
 | Path | Purpose |
 |---|---|
 | `/health` | State of the application and the database |
-| `/api/auth/*` | Registration, confirmation, sign-in, second step, password reset, refresh, sign-out |
-| `/api/account`, `/api/account/*` | Profile, password, email, sessions, security events, MFA, notifications, archive, deletion |
+| `/api/auth/*` | Registration, confirmation, sign-in, second step, passkey, password reset, refresh, sign-out |
+| `/api/account`, `/api/account/*` | Profile, password, email, sessions, security events, MFA, passkeys, calendar link, notifications, archive, deletion |
 | `/api/transactions` | Expenses and income: list, create, edit, delete, `import`, `export`, `categories` |
 | `/api/subscriptions` | Subscriptions, `summary`, `insights`, `duplicates`, `calendar`, `rates/status`, `import`, `export` |
 | `/api/subscriptions/{id}/*` | `payments`, `skip`, `status`, `price-history` |
 | `/api/reports/month`, `/api/reports/calendar` | Figures of a month and its events by day |
+| `/api/calendar.ics?key=` | The private calendar, read by calendar applications without a session |
 | `/api/budgets`, `/api/goals` | Budgets, savings goals and contributions |
 | `/api/integrations/finance/*` | Personal read-only export with its own token |
 

@@ -2,7 +2,7 @@
 // Browser behavior uses a synthetic API; backend/ownership is verified separately.
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
 const notificationFixture = require('./notification-fixture.cjs');
-const { open, signOut, details } = require('./ui-navigation.cjs');
+const { open, signOut, details, settled } = require('./ui-navigation.cjs');
 const deps = path.resolve(__dirname, '../expense-tracker-ui');
 const { chromium } = require(require.resolve('playwright', { paths: [deps] }));
 const AxeBuilder = require(require.resolve('@axe-core/playwright', { paths: [deps] })).default;
@@ -285,6 +285,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByRole('button', { name: 'Setări cont', exact: true }).click();
    await page.getByRole('heading', { name: 'Confirmă noua adresă', exact: true }).waitFor();
    assert.equal(await page.getByLabel('Noua adresă de email', { exact: true }).inputValue(), 'new-inbox@example.invalid'); checks++;
+   await settled(page);
    const pendingAudit = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();
    assert.deepEqual(pendingAudit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), []); checks++;
    await noOverflow(); checks++;
@@ -302,6 +303,7 @@ function month(offset) { const value = new Date(); value.setUTCDate(1); value.se
    await page.getByRole('button', { name: 'Confirmă noul email', exact: true }).click();
    await page.getByRole('heading', { name: 'Confirmă noua adresă', exact: true }).waitFor({ state: 'detached' });
    assert.ok(await dialog.getByText('confirmed-inbox@example.invalid', { exact: true }).isVisible()); checks++;
+   await settled(page);
    const settingsAudit = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
    assert.deepEqual(settingsAudit.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) })), [], `Settings axe at ${width}/${theme}`); checks++;
    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });

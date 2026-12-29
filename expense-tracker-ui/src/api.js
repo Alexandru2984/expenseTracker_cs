@@ -89,7 +89,7 @@ api.interceptors.response.use(
       return Promise.reject(new axios.CanceledError('Contul activ s-a schimbat.'))
     }
     const url = original?.url ?? ''
-    const isAuthCall = /\/auth\/(login|mfa-login|mfa-cancel|register|refresh|logout|verify-email|resend-code|forgot-password|reset-password)/.test(url)
+    const isAuthCall = /\/auth\/(login|mfa-login|mfa-cancel|passkey|register|refresh|logout|verify-email|resend-code|forgot-password|reset-password)/.test(url)
 
     if (status === 401 && original && !original._retry && !original._skipRefresh && !isAuthCall) {
       original._retry = true
@@ -162,6 +162,8 @@ async function cookieMutation(method, url, data, { identity = false, clear = fal
 export const authApi = {
   login: (data) => cookieMutation('post', '/auth/login', data),
   mfaLogin: data => cookieMutation('post', '/auth/mfa-login', data),
+  passkeyOptions: () => api.post('/auth/passkey/options'),
+  passkeyLogin: data => cookieMutation('post', '/auth/passkey', data),
   cancelMfa: data => api.post('/auth/mfa-cancel', { ...data, code: 'cancel' }, { _skipRefresh: true }),
   register: (data) => api.post('/auth/register', data),
   verifyEmail: (data) => cookieMutation('post', '/auth/verify-email', data),
@@ -182,6 +184,19 @@ export const accountApi = {
   sessions: () => api.get('/account/sessions'),
   securityEvents: () => api.get('/account/security-events'),
   revokeSession: (id) => cookieMutation('delete', `/account/sessions/${encodeURIComponent(id)}`, undefined, { identity: true })
+}
+
+export const passkeysApi = {
+  list: () => api.get('/account/passkeys'),
+  options: data => api.post('/account/passkeys/options', data),
+  register: data => api.post('/account/passkeys', data),
+  remove: id => api.delete(`/account/passkeys/${encodeURIComponent(id)}`)
+}
+
+export const calendarFeedApi = {
+  get: () => api.get('/account/calendar-feed'),
+  create: data => api.post('/account/calendar-feed', data),
+  remove: () => api.delete('/account/calendar-feed')
 }
 
 export const financeIntegrationApi = {

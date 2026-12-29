@@ -5,6 +5,7 @@ import FinanceIntegrationPanel from './FinanceIntegrationPanel.vue'
 import SessionPanel from './SessionPanel.vue'
 import NotificationPanel from './NotificationPanel.vue'
 import MfaPanel from './MfaPanel.vue'
+import PasskeyPanel from './PasskeyPanel.vue'
 import AccountDataPanel from './AccountDataPanel.vue'
 import BaseDialog from './BaseDialog.vue'
 import SecurityActivity from './SecurityActivity.vue'
@@ -213,6 +214,7 @@ const inputCls = 'field'
           </form>
 
           <MfaPanel @toast="(...args) => emit('toast', ...args)" @changed="accessChanged" />
+          <PasskeyPanel :mfa-enabled="!!account.mfaEnabled" @toast="(...args) => emit('toast', ...args)" @changed="sessionRevision++" />
           <NotificationPanel :email="account.email ?? ''" :verified="account.emailVerified" @toast="(...args) => emit('toast', ...args)" />
           <FinanceIntegrationPanel :key="credentialRevision" :mfa-enabled="!!account.mfaEnabled" @changed="sessionRevision++" @toast="(...args) => emit('toast', ...args)" />
           <SessionPanel :key="sessionRevision" @toast="(...args) => emit('toast', ...args)" @logout="emit('logout')" />

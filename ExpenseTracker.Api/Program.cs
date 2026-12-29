@@ -89,6 +89,10 @@ try
     builder.Services.AddScoped<SecurityLog>();
     builder.Services.AddScoped<AccountArchive>();
     builder.Services.AddScoped<SubscriptionPayments>();
+    builder.Services.AddScoped<CalendarFeeds>();
+    // Created here, so a wrong address stops the start instead of failing at the first sign-in.
+    builder.Services.AddSingleton(new PasskeyRelyingParty(builder.Configuration));
+    builder.Services.AddScoped<PasskeyService>();
 
     // Background housekeeping (skipped under the in-memory test provider, which
     // doesn't support the bulk ExecuteDelete used by the cleanup).

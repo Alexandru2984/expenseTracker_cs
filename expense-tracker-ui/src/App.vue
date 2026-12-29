@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { advanceApiSession, authApi } from './api.js'
 import { clearHash, settingsRequested } from './lib/route.js'
+import { useTheme } from './lib/theme.js'
 import { clearToasts, toast } from './lib/toast.js'
 import LandingView from './views/LandingView.vue'
 import ToastStack from './components/ToastStack.vue'
@@ -10,13 +11,7 @@ import WorkspaceView from './views/WorkspaceView.vue'
 function stored(key) { try { return localStorage.getItem(key) } catch { return null } }
 function store(key, value) { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value) } catch { /* The choice lasts for this visit. */ } }
 
-const isDark = ref(stored('theme') ? stored('theme') === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches)
-watch(isDark, value => {
-  document.documentElement.classList.toggle('dark', value)
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', value ? '#14181d' : '#ffffff')
-}, { immediate: true })
-function toggleTheme() { isDark.value = !isDark.value; store('theme', isDark.value ? 'dark' : 'light') }
-provide('theme', { isDark, toggleTheme })
+provide('theme', useTheme())
 
 // The workspace holds everything private. A new key for every session throws all of it away at once.
 const username = ref(''), session = ref(0), ready = ref(false), offline = ref(false)

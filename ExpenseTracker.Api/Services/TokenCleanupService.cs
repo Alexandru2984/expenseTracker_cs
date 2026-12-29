@@ -66,6 +66,7 @@ public class TokenCleanupService : BackgroundService
             .Where(c => c.CreatedAt < cutoff)
             .ExecuteDeleteAsync(ct);
         await db.MfaLoginChallenges.Where(c=>c.ExpiresAt<now||(c.ConsumedAt!=null&&c.ConsumedAt<cutoff)).ExecuteDeleteAsync(ct);
+        await db.PasskeyChallenges.Where(c => c.ExpiresAt < now).ExecuteDeleteAsync(ct);
         await db.Users.Where(u=>u.MfaPendingExpiresAt<now).ExecuteUpdateAsync(set=>set
             .SetProperty(u=>u.MfaPendingSecret,(string?)null).SetProperty(u=>u.MfaSetupId,(Guid?)null)
             .SetProperty(u=>u.MfaPendingExpiresAt,(DateTime?)null).SetProperty(u=>u.MfaSetupAttempts,0),ct);

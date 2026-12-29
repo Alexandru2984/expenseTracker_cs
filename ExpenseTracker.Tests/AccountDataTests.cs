@@ -37,6 +37,8 @@ public class AccountDataTests(TestApiFactory factory)
         db.NotificationOutbox.Add(new NotificationOutbox{UserId=user.Id,LocalDate=DateOnly.FromDateTime(DateTime.UtcNow),RecipientHash="private-recipient-hash",State=NotificationState.Pending});
         db.Ledger.Add(new LedgerEntry{Id=Guid.NewGuid(),UserId=user.Id,Title="private expense",Amount=9,Category="Private",CategoryKey="PRIVATE",SubscriptionId=subscription.Id,OccurredOn=DateOnly.FromDateTime(DateTime.UtcNow)});
         db.SecurityEvents.Add(new SecurityEvent{UserId=user.Id,Kind=SecurityEventKind.SignIn,Device="Firefox · Linux"});
+        db.Passkeys.Add(new Passkey{UserId=user.Id,Name="Telefon",CredentialId=Guid.NewGuid().ToByteArray(),PublicKey="private-public-key"u8.ToArray()});
+        db.CalendarFeeds.Add(new CalendarFeed{UserId=user.Id,KeyHash="private-calendar-hash-"+user.Id.ToString("N")});
         db.VerificationCodes.Add(new VerificationCode{UserId=user.Id,CodeHash="private-email-code-hash",ExpiresAt=DateTime.UtcNow.AddMinutes(15)});
         db.MfaRecoveryCodes.Add(new MfaRecoveryCode{UserId=user.Id,CodeHash=MfaSecrets.RecoveryHash(user.Id,recovery)});
         db.MfaLoginChallenges.Add(new MfaLoginChallenge{UserId=user.Id,TokenHash=Guid.NewGuid().ToString("N").PadRight(64,'A'),CredentialStamp="private-stamp",ExpiresAt=DateTime.UtcNow.AddMinutes(5)});
@@ -59,11 +61,11 @@ public class AccountDataTests(TestApiFactory factory)
         var text=await response.Content.ReadAsStringAsync();using var json=JsonDocument.Parse(text);var root=json.RootElement;
         Assert.Equal("expense-tracker-account",root.GetProperty("format").GetString());Assert.Equal(1,root.GetProperty("schemaVersion").GetInt32());
         Assert.Equal(a.Username,root.GetProperty("profile").GetProperty("username").GetString());
-        foreach(var name in new[]{"subscriptions","priceHistory","transactions","budgets","goals","contributions","notificationPreferences","notificationHistory","securityEvents"})Assert.Single(root.GetProperty(name).EnumerateArray());
+        foreach(var name in new[]{"subscriptions","priceHistory","transactions","budgets","goals","contributions","notificationPreferences","notificationHistory","passkeys","calendarLink","securityEvents"})Assert.Single(root.GetProperty(name).EnumerateArray());
         Assert.Equal(2,root.GetProperty("accessHistory").GetArrayLength());
         Assert.Equal("Monthly",root.GetProperty("subscriptions")[0].GetProperty("billingPeriod").GetString());
         Assert.Equal("private notes <script>not HTML</script>",root.GetProperty("subscriptions")[0].GetProperty("notes").GetString());
-        foreach(var forbidden in new[]{b.Username,b.Id.ToString(),Password,a.Finance,a.Recovery,"passwordHash","tokenHash","mfaSecret","mfaEpoch","codeHash","recipientHash","private-recipient-hash","private-email-code-hash","private-stamp"})
+        foreach(var forbidden in new[]{b.Username,b.Id.ToString(),Password,a.Finance,a.Recovery,"passwordHash","tokenHash","mfaSecret","mfaEpoch","codeHash","recipientHash","private-recipient-hash","private-email-code-hash","private-stamp","private-calendar-hash","credentialId","publicKey",Convert.ToBase64String("private-public-key"u8)})
             Assert.DoesNotContain(forbidden,text,StringComparison.OrdinalIgnoreCase);
         using var scope=app.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<AppDbContext>();
         Assert.NotNull((await db.MfaRecoveryCodes.SingleAsync(c=>c.UserId==a.Id)).ConsumedAt);

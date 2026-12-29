@@ -7,3 +7,10 @@ export const questions = [
   { question: 'Merge pe telefon?', answer: 'Da. Deschizi pagina în browser și alegi „Adaugă la ecranul principal”, apoi pornește ca o aplicație obișnuită.' },
   { question: 'Pot folosi mai multe valute?', answer: 'Da: RON, EUR, USD, GBP și CHF. Totalurile rămân separate pe valută, iar pentru abonamente vezi și o estimare într-o singură valută.' }
 ]
+
+export const calculatorQuestions = [
+  { question: 'Sumele mele ajung undeva?', answer: 'Nu. Calculul se face în browserul tău. Lista ajunge într-un cont numai dacă îți creezi unul și confirmi acolo că vrei să o adaugi.' },
+  { question: 'Cum trec un abonament plătit anual?', answer: 'Împarte prețul la 12. Un abonament de 120 de lei pe an înseamnă 10 lei pe lună.' },
+  { question: 'Ce fac cu abonamentele în euro sau dolari?', answer: 'Scrie suma în lei care apare pe extrasul de cont. În aplicație poți păstra fiecare abonament în valuta lui.' },
+  { question: 'Poate calculatorul să îmi anuleze un abonament?', answer: 'Nu. Îți arată cât costă. Anularea se face la furnizor, de obicei din setările contului de acolo.' }
+]

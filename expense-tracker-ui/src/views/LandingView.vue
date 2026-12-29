@@ -1,15 +1,23 @@
 <script setup>
-import { inject, ref } from 'vue'
+import { inject, onMounted, ref } from 'vue'
 import { Moon, Sun } from 'lucide-vue-next'
 import BrandMark from '../components/BrandMark.vue'
 import CostCalculator from '../components/CostCalculator.vue'
 import LoginView from '../components/LoginView.vue'
+import QuestionList from '../components/QuestionList.vue'
 import { questions } from '../lib/questions.js'
+import { clearHash } from '../lib/route.js'
 
 const emit = defineEmits(['login'])
 const { isDark, toggleTheme } = inject('theme')
 const login = ref(null)
 function start() { login.value.register(); document.getElementById('cont')?.scrollIntoView({ block: 'center' }) }
+// The calculator page sends people here to open an account.
+onMounted(() => {
+  if (location.hash !== '#cont-nou') return
+  clearHash() // Otherwise signing out later would open the form again.
+  start()
+})
 const features = [
   ['Notezi în trei secunde', 'Scrii „cafea 12,50” sau „taxi 30 lei ieri”, iar suma, ziua și categoria se completează singure.'],
   ['Aduci extrasul băncii', 'Alegi fișierul CSV, confirmi coloanele și gata. Dacă importi de două ori, tranzacțiile nu se dublează.'],
@@ -54,9 +62,9 @@ const features = [
 
       <section id="intrebari" aria-labelledby="questions-title" class="bg-soft scroll-mt-4"><div class="max-w-page mx-auto px-4 sm:px-8 py-14 lg:py-20 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-x-16 gap-y-6">
         <h2 id="questions-title" class="!text-2xl sm:!text-3xl">Întrebări</h2>
-        <div class="divide-y divide-line border-y border-line"><details v-for="item in questions" :key="item.question" class="group"><summary class="cursor-pointer flex items-center justify-between gap-4 min-h-14 py-3 font-bold list-none [&::-webkit-details-marker]:hidden">{{ item.question }}<span class="text-pen text-2xl leading-none group-open:rotate-45 transition-transform" aria-hidden="true">+</span></summary><p class="pb-5 max-w-[42rem]">{{ item.answer }}</p></details></div>
+        <QuestionList :questions="questions" />
       </div></section>
     </main>
-    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><button type="button" class="link" @click="start">Creează un cont</button></footer>
+    <footer class="max-w-page mx-auto px-4 sm:px-8 py-8 flex flex-wrap items-center justify-between gap-4 text-sm text-muted"><p>Expense Tracker</p><a href="/calculator-abonamente" class="link">Calculator de abonamente</a><button type="button" class="link" @click="start">Creează un cont</button></footer>
   </div>
 </template>
